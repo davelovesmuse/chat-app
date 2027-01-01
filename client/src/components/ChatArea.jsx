@@ -13,12 +13,17 @@ export default function ChatArea() {
   const messagesEndRef = useRef(null);
   const typingTimeoutRef = useRef(null);
 
+  // Use environment variable for socket connection in production
+  const SOCKET_URL = import.meta.env.VITE_API_URL || window.location.origin;
+
   useEffect(() => {
     if (!token || !user) return;
 
-    const newSocket = io(window.location.origin, {
+    const newSocket = io(SOCKET_URL, {
       auth: { token },
-      transports: ['websocket', 'polling']
+      transports: ['websocket', 'polling'],
+      // For Render deployment, websocket needs proper upgrade headers
+      upgrade: true
     });
 
     newSocket.on('connect', () => {
@@ -27,7 +32,15 @@ export default function ChatArea() {
       if (currentRoom) newSocket.emit('join-room', currentRoom._id);
     });
 
-    newSocket.on('disconnect', () => setConnected(false));
+    newSocket.on('disconnect', (reason) => {
+      console.log('Socket disconnected:', reason);
+      setConnected(false);
+    });
+
+    newSocket.on('connect_error', (err) => {
+      console.error('Socket connection error:', err.message);
+      setConnected(false);
+    });
 
     newSocket.on('room-messages', (msgs) => setMessages(msgs));
 
@@ -60,7 +73,7 @@ export default function ChatArea() {
     return () => {
       newSocket.close();
     };
-  }, [token, user, currentRoom, setMessages, addMessage, setTyping]);
+  }, [token, user, currentRoom, setMessages, addMessage, setTyping, SOCKET_URL]);
 
   useEffect(() => {
     if (socket && currentRoom) {
