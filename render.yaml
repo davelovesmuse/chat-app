@@ -38,7 +38,7 @@ services:
     name: chat-frontend
     runtime: static
     plan: free
-      buildCommand: cd client && npm install && npm run build
+    buildCommand: cd client && npm install && npm run build
     staticPublishPath: client/dist
     envVars:
       - key: VITE_API_URL
