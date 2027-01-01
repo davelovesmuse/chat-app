@@ -1,0 +1,47 @@
+const API_BASE = '/api';
+
+const getHeaders = (token) => ({
+  'Content-Type': 'application/json',
+  ...(token && { Authorization: `Bearer ${token}` })
+});
+
+export async function register(username, password) {
+  const res = await fetch(`${API_BASE}/auth/register`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password })
+  });
+  return res.json();
+}
+
+export async function login(username, password) {
+  const res = await fetch(`${API_BASE}/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ username, password })
+  });
+  return res.json();
+}
+
+export async function fetchRooms(token) {
+  const res = await fetch(`${API_BASE}/rooms`, {
+    headers: getHeaders(token)
+  });
+  return res.json();
+}
+
+export async function createRoom(token, name, description) {
+  const res = await fetch(`${API_BASE}/rooms`, {
+    method: 'POST',
+    headers: getHeaders(token),
+    body: JSON.stringify({ name, description })
+  });
+  return res.json();
+}
+
+export async function fetchMessages(token, roomId) {
+  const res = await fetch(`${API_BASE}/rooms/${roomId}/messages`, {
+    headers: getHeaders(token)
+  });
+  return res.json();
+}
