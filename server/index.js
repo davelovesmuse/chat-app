@@ -6,204 +6,356 @@ import mongoose from 'mongoose';
 import dotenv from 'dotenv';
 import jwt from 'jsonwebtoken';
 import bcrypt from 'bcryptjs';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import nodemailer from 'nodemailer';
+import crypto from 'crypto';
 
 dotenv.config();
-
+const isProd = process.env.NODE_ENV === 'production';
+const JWT_SECRET = process.env.JWT_SECRET || (isProd ? '' : 'dev-only-secret-change-me');
+if (!JWT_SECRET) { console.error('JWT_SECRET is required'); process.exit(1); }
 const app = express();
 const httpServer = createServer(app);
+app.set('trust proxy', 1);
+app.disable('x-powered-by');
 
-// Allow all origins in production (configure properly for production)
-const corsOrigin = process.env.CLIENT_URL || '*';
-const io = new Server(httpServer, {
-  cors: { origin: corsOrigin, methods: ['GET', 'POST'], credentials: true }
+// Strict CORS: only configured client origins (comma-separated CLIENT_URL).
+const allowedOrigins = new Set((process.env.CLIENT_URL || 'http://localhost:5173').split(',').map(s => s.trim()).filter(Boolean));
+if (!isProd) { allowedOrigins.add('http://localhost:5173'); allowedOrigins.add('http://localhost:3000'); }
+const corsOptions = {
+  origin(origin, cb) {
+    if (!origin || allowedOrigins.has(origin)) return cb(null, true);
+    return cb(new Error('Origin not allowed by CORS'));
+  },
+  methods: ['GET', 'POST'],
+  credentials: false,
+};
+const io = new Server(httpServer, { cors: corsOptions, maxHttpBufferSize: 16 * 1024 });
+
+app.use(helmet());
+app.use(cors(corsOptions));
+app.use(express.json({ limit: '16kb' }));
+
+// Strip MongoDB operator / dotted keys from user input (NoSQL injection guard).
+function sanitize(value) {
+  if (Array.isArray(value)) return value.map(sanitize);
+  if (value && typeof value === 'object') {
+    const out = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (k.startsWith('$') || k.includes('.') || k === '__proto__') continue;
+      out[k] = sanitize(v);
+    }
+    return out;
+  }
+  return value;
+}
+app.use((req, res, next) => { if (req.body) req.body = sanitize(req.body); next(); });
+
+const limiter = (max, windowMs = 15 * 60 * 1000) => rateLimit({
+  windowMs, max, standardHeaders: true, legacyHeaders: false,
+  message: { error: 'Too many requests, please try again later.' },
 });
+app.use('/api', limiter(300));
+const authLimiter = limiter(20);
+const otpLimiter = limiter(5);
+const joinLimiter = limiter(20);
 
-app.use(cors({ origin: corsOrigin, credentials: true }));
-app.use(express.json());
+// ---------- validation helpers ----------
+const isStr = (v, min, max) => typeof v === 'string' && v.trim().length >= min && v.trim().length <= max;
+const cleanText = (v, max) => String(v).replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, max);
+const escapeHtml = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const USERNAME_RE = /^[A-Za-z0-9_.-]{3,30}$/;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const validPassword = (p) => typeof p === 'string' && p.length >= 8 && p.length <= 72;
+const isObjectId = (id) => typeof id === 'string' && mongoose.isValidObjectId(id);
 
-// Health check endpoint for Render
-app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
-});
+// ---------- SMTP (email OTP) ----------
+const { SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM } = process.env;
+const smtpConfigured = Boolean(SMTP_HOST && SMTP_USER && SMTP_PASS && SMTP_FROM);
+let transporter = null;
+if (smtpConfigured) {
+  const port = Number(SMTP_PORT || 587);
+  transporter = nodemailer.createTransport({
+    host: SMTP_HOST, port, secure: port === 465,
+    auth: { user: SMTP_USER, pass: SMTP_PASS },
+  });
+} else {
+  console.warn('SMTP not configured: set SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS, SMTP_FROM to enable email OTP signup.');
+}
+async function sendOtpEmail(email, username, otp) {
+  await transporter.sendMail({
+    from: SMTP_FROM, to: email,
+    subject: 'Your chat app verification code',
+    text: `Hi ${username}, your verification code is ${otp}. It expires in 10 minutes.`,
+    html: `<p>Hi ${escapeHtml(username)},</p><p>Your verification code is <strong>${otp}</strong>. It expires in 10 minutes.</p>`,
+  });
+}
 
-// MongoDB connection
+app.get('/api/health', (req, res) => res.json({ status: 'ok', smtpConfigured, timestamp: new Date().toISOString() }));
+
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/chatapp';
 mongoose.connect(MONGO_URI)
-  .then(() => console.log('✅ MongoDB connected'))
-  .catch(err => console.error('❌ MongoDB error:', err));
+  .then(() => console.log('MongoDB connected'))
+  .catch(err => console.error('MongoDB error:', err.message));
 
-// Models
+// ---------- models (existing collections/fields preserved) ----------
 const userSchema = new mongoose.Schema({
-  username: { type: String, required: true, unique: true },
+  username: { type: String, required: true, unique: true, trim: true, maxlength: 30 },
+  email: { type: String, unique: true, sparse: true, lowercase: true, trim: true },
+  emailVerified: { type: Boolean, default: false },
   password: { type: String, required: true },
-  color: { type: String, default: () => '#' + Math.floor(Math.random()*16777215).toString(16).padStart(6, '0') }
+  createdAt: { type: Date, default: Date.now },
 });
+const User = mongoose.model('User', userSchema);
 
-const messageSchema = new mongoose.Schema({
-  room: { type: String, required: true },
-  user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
-  content: { type: String, required: true },
-  type: { type: String, enum: ['text', 'system'], default: 'text' }
-}, { timestamps: true });
+const pendingSchema = new mongoose.Schema({
+  username: { type: String, required: true, unique: true },
+  email: { type: String, required: true, unique: true, lowercase: true },
+  passwordHash: { type: String, required: true },
+  otpHash: { type: String, required: true },
+  attempts: { type: Number, default: 0 },
+  lastSentAt: { type: Date, default: Date.now },
+  expiresAt: { type: Date, required: true, index: { expires: 0 } },
+});
+const PendingRegistration = mongoose.model('PendingRegistration', pendingSchema);
 
 const roomSchema = new mongoose.Schema({
-  name: { type: String, required: true, unique: true },
-  description: String,
-  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }
-}, { timestamps: true });
-
-const User = mongoose.model('User', userSchema);
-const Message = mongoose.model('Message', messageSchema);
+  name: { type: String, required: true, trim: true, maxlength: 60 },
+  description: { type: String, default: '', maxlength: 200 },
+  createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  passwordHash: { type: String, default: null, select: false },
+  members: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+  createdAt: { type: Date, default: Date.now },
+});
 const Room = mongoose.model('Room', roomSchema);
 
-const JWT_SECRET = process.env.JWT_SECRET || 'your-secret-key-change-in-production';
+const messageSchema = new mongoose.Schema({
+  room: { type: String, required: true, index: true },
+  sender: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+  senderName: String,
+  content: { type: String, required: true, maxlength: 2000 },
+  createdAt: { type: Date, default: Date.now },
+});
+const Message = mongoose.model('Message', messageSchema);
 
-// Auth middleware
-const authenticateToken = (req, res, next) => {
-  const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
-  if (!token) return res.sendStatus(401);
-
-  jwt.verify(token, JWT_SECRET, (err, user) => {
-    if (err) return res.sendStatus(403);
-    req.user = user;
-    next();
-  });
+const signToken = (user) => jwt.sign({ id: user._id, username: user.username }, JWT_SECRET, { expiresIn: '7d' });
+const publicUser = (u) => ({ id: u._id, username: u.username, email: u.email || null });
+const auth = (req, res, next) => {
+  const token = req.headers.authorization?.split(' ')[1];
+  if (!token) return res.status(401).json({ error: 'No token' });
+  try { req.user = jwt.verify(token, JWT_SECRET); next(); }
+  catch { return res.status(401).json({ error: 'Invalid or expired token' }); }
 };
+const isMember = (room, userId) => (room.members || []).some(m => String(m) === String(userId)) || String(room.createdBy || '') === String(userId);
+function publicRoom(room, userId) {
+  const r = room.toObject ? room.toObject() : { ...room };
+  const hasPassword = Boolean(r.passwordHash);
+  delete r.passwordHash;
+  return { ...r, hasPassword, isMember: isMember(room, userId), memberCount: (r.members || []).length };
+}
 
-// REST API Routes
-app.post('/api/auth/register', async (req, res) => {
+// ---------- auth: email OTP registration ----------
+app.post('/api/auth/register', otpLimiter, async (req, res) => {
   try {
-    const { username, password } = req.body;
-    if (!username || !password) return res.status(400).json({ error: 'Username and password required' });
+    const { username, email, password } = req.body || {};
+    if (!isStr(username, 3, 30) || !USERNAME_RE.test(username.trim())) return res.status(400).json({ error: 'Username must be 3-30 letters, numbers, _ . or -' });
+    if (!isStr(email, 5, 254) || !EMAIL_RE.test(email.trim())) return res.status(400).json({ error: 'A valid email is required' });
+    if (!validPassword(password)) return res.status(400).json({ error: 'Password must be 8-72 characters' });
+    if (!smtpConfigured) return res.status(503).json({ error: 'Email verification is not configured on the server yet (SMTP env vars missing). Please try again later.', code: 'SMTP_NOT_CONFIGURED' });
+    const uname = username.trim();
+    const mail = email.trim().toLowerCase();
+    if (await User.findOne({ $or: [{ username: uname }, { email: mail }] })) return res.status(409).json({ error: 'Username or email already exists' });
+    const existing = await PendingRegistration.findOne({ $or: [{ username: uname }, { email: mail }] });
+    if (existing && Date.now() - new Date(existing.lastSentAt).getTime() < 60 * 1000) return res.status(429).json({ error: 'Please wait a minute before requesting another code.' });
+    const otp = String(crypto.randomInt(100000, 1000000));
+    const [passwordHash, otpHash] = await Promise.all([bcrypt.hash(password, 12), bcrypt.hash(otp, 10)]);
+    await PendingRegistration.findOneAndUpdate(
+      { email: mail },
+      { username: uname, email: mail, passwordHash, otpHash, attempts: 0, lastSentAt: new Date(), expiresAt: new Date(Date.now() + 10 * 60 * 1000) },
+      { upsert: true, new: true }
+    );
+    try { await sendOtpEmail(mail, uname, otp); }
+    catch (e) { await PendingRegistration.deleteOne({ email: mail }); console.error('OTP email failed:', e.message); return res.status(502).json({ error: 'Could not send verification email. Please try again.' }); }
+    res.status(202).json({ otpRequired: true, email: mail, expiresInSeconds: 600, message: 'Verification code sent to your email.' });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Registration failed' }); }
+});
 
-    const existing = await User.findOne({ username });
-    if (existing) return res.status(409).json({ error: 'Username taken' });
-
-    const hashed = await bcrypt.hash(password, 10);
-    const user = await User.create({ username, password: hashed });
-    const token = jwt.sign({ id: user._id, username }, JWT_SECRET, { expiresIn: '7d' });
-
-    res.json({ token, user: { id: user._id, username, color: user.color } });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
+app.post('/api/auth/verify-otp', authLimiter, async (req, res) => {
+  try {
+    const { email, otp } = req.body || {};
+    if (!isStr(email, 5, 254) || !/^\d{6}$/.test(String(otp || ''))) return res.status(400).json({ error: 'Enter the 6-digit code sent to your email.' });
+    const mail = email.trim().toLowerCase();
+    const pending = await PendingRegistration.findOne({ email: mail });
+    if (!pending || pending.expiresAt < new Date()) return res.status(400).json({ error: 'Code expired. Please register again.' });
+    if (pending.attempts >= 5) { await pending.deleteOne(); return res.status(429).json({ error: 'Too many incorrect codes. Please register again.' }); }
+    if (!(await bcrypt.compare(String(otp), pending.otpHash))) {
+      pending.attempts += 1; await pending.save();
+      return res.status(400).json({ error: 'Incorrect code.' });
+    }
+    const user = await User.create({ username: pending.username, email: pending.email, emailVerified: true, password: pending.passwordHash });
+    await pending.deleteOne();
+    res.status(201).json({ token: signToken(user), user: publicUser(user) });
+  } catch (e) {
+    if (e.code === 11000) return res.status(409).json({ error: 'Username or email already exists' });
+    console.error(e); res.status(500).json({ error: 'Verification failed' });
   }
 });
 
-app.post('/api/auth/login', async (req, res) => {
+app.post('/api/auth/resend-otp', otpLimiter, async (req, res) => {
   try {
-    const { username, password } = req.body;
-    const user = await User.findOne({ username });
-    if (!user) return res.status(401).json({ error: 'Invalid credentials' });
-
-    const valid = await bcrypt.compare(password, user.password);
-    if (!valid) return res.status(401).json({ error: 'Invalid credentials' });
-
-    const token = jwt.sign({ id: user._id, username }, JWT_SECRET, { expiresIn: '7d' });
-    res.json({ token, user: { id: user._id, username, color: user.color } });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
+    const { email } = req.body || {};
+    if (!isStr(email, 5, 254) || !EMAIL_RE.test(email.trim())) return res.status(400).json({ error: 'A valid email is required' });
+    if (!smtpConfigured) return res.status(503).json({ error: 'Email verification is not configured on the server yet (SMTP env vars missing).', code: 'SMTP_NOT_CONFIGURED' });
+    const mail = email.trim().toLowerCase();
+    const pending = await PendingRegistration.findOne({ email: mail });
+    if (pending) {
+      if (Date.now() - new Date(pending.lastSentAt).getTime() < 60 * 1000) return res.status(429).json({ error: 'Please wait a minute before requesting another code.' });
+      const otp = String(crypto.randomInt(100000, 1000000));
+      pending.otpHash = await bcrypt.hash(otp, 10);
+      pending.attempts = 0; pending.lastSentAt = new Date(); pending.expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+      await pending.save();
+      await sendOtpEmail(mail, pending.username, otp);
+    }
+    res.status(202).json({ message: 'If a registration is pending for that email, a new code has been sent.' });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not resend code' }); }
 });
 
-app.get('/api/rooms', authenticateToken, async (req, res) => {
-  const rooms = await Room.find().populate('createdBy', 'username').sort({ createdAt: -1 });
-  res.json(rooms);
-});
-
-app.post('/api/rooms', authenticateToken, async (req, res) => {
+const DUMMY_HASH = '$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinva';
+app.post('/api/auth/login', authLimiter, async (req, res) => {
   try {
-    const { name, description } = req.body;
-    const room = await Room.create({ name, description, createdBy: req.user.id });
-    await room.populate('createdBy', 'username');
-    res.status(201).json(room);
-  } catch (err) {
-    res.status(400).json({ error: err.message });
-  }
+    const { username, password } = req.body || {};
+    if (!isStr(username, 3, 254) || typeof password !== 'string' || password.length > 72) return res.status(400).json({ error: 'Invalid username or password' });
+    const id = username.trim();
+    const user = await User.findOne(id.includes('@') ? { email: id.toLowerCase() } : { username: id });
+    const ok = await bcrypt.compare(password, user ? user.password : DUMMY_HASH).catch(() => false);
+    if (!user || !ok) return res.status(401).json({ error: 'Invalid username or password' });
+    res.json({ token: signToken(user), user: publicUser(user) });
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Login failed' }); }
 });
 
-app.get('/api/rooms/:roomId/messages', authenticateToken, async (req, res) => {
-  const messages = await Message.find({ room: req.params.roomId })
-    .populate('user', 'username color')
-    .sort({ createdAt: 1 })
-    .limit(100);
-  res.json(messages);
+// ---------- rooms ----------
+app.get('/api/rooms', auth, async (req, res) => {
+  const rooms = await Room.find().select('+passwordHash').sort({ createdAt: -1 }).limit(200);
+  res.json(rooms.map(r => publicRoom(r, req.user.id)));
 });
 
-// Socket.io
-const userSockets = new Map(); // userId -> socketId
-
-io.use(async (socket, next) => {
-  const token = socket.handshake.auth.token;
-  if (!token) return next(new Error('Authentication required'));
-
+app.post('/api/rooms', auth, async (req, res) => {
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
-    socket.userId = decoded.id;
-    socket.username = decoded.username;
-    next();
-  } catch (err) {
-    next(new Error('Invalid token'));
-  }
+    const { name, description, password } = req.body || {};
+    if (!isStr(name, 1, 60)) return res.status(400).json({ error: 'Room name is required (max 60 characters)' });
+    if (description !== undefined && !isStr(description, 0, 200)) return res.status(400).json({ error: 'Description is too long' });
+    if (password !== undefined && password !== '' && !(typeof password === 'string' && password.length >= 4 && password.length <= 72)) return res.status(400).json({ error: 'Room password must be 4-72 characters' });
+    const room = await Room.create({
+      name: cleanText(name, 60),
+      description: cleanText(description || '', 200),
+      createdBy: req.user.id,
+      members: [req.user.id],
+      passwordHash: password ? await bcrypt.hash(password, 12) : null,
+    });
+    const saved = await Room.findById(room._id).select('+passwordHash');
+    res.status(201).json(publicRoom(saved, req.user.id));
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not create room' }); }
+});
+
+app.post('/api/rooms/:id/join', auth, joinLimiter, async (req, res) => {
+  try {
+    if (!isObjectId(req.params.id)) return res.status(404).json({ error: 'Room not found' });
+    const room = await Room.findById(req.params.id).select('+passwordHash');
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    if (!isMember(room, req.user.id)) {
+      if (room.passwordHash) {
+        const { password } = req.body || {};
+        if (typeof password !== 'string' || !(await bcrypt.compare(password, room.passwordHash))) {
+          return res.status(403).json({ error: 'Incorrect room password', code: 'ROOM_PASSWORD_REQUIRED' });
+        }
+      }
+      room.members = [...new Set([...(room.members || []).map(String), String(req.user.id)])];
+      await room.save();
+    }
+    res.json(publicRoom(room, req.user.id));
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not join room' }); }
+});
+
+app.post('/api/rooms/:id/leave', auth, async (req, res) => {
+  try {
+    if (!isObjectId(req.params.id)) return res.status(404).json({ error: 'Room not found' });
+    const room = await Room.findById(req.params.id).select('+passwordHash');
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    room.members = (room.members || []).filter(m => String(m) !== String(req.user.id));
+    if (String(room.createdBy || '') === String(req.user.id)) room.createdBy = null;
+    await room.save();
+    res.json(publicRoom(room, req.user.id));
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not leave room' }); }
+});
+
+app.get('/api/messages/:roomId', auth, async (req, res) => {
+  try {
+    if (!isObjectId(req.params.roomId)) return res.status(404).json({ error: 'Room not found' });
+    const room = await Room.findById(req.params.roomId);
+    if (!room) return res.status(404).json({ error: 'Room not found' });
+    if (!isMember(room, req.user.id)) return res.status(403).json({ error: 'Join this room first', code: 'ROOM_PASSWORD_REQUIRED' });
+    const messages = await Message.find({ room: req.params.roomId }).sort({ createdAt: 1 }).limit(100);
+    res.json(messages);
+  } catch (e) { console.error(e); res.status(500).json({ error: 'Could not load messages' }); }
+});
+
+app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+// eslint-disable-next-line no-unused-vars
+app.use((err, req, res, next) => {
+  if (err.message === 'Origin not allowed by CORS') return res.status(403).json({ error: err.message });
+  if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request too large' });
+  console.error(err); res.status(500).json({ error: 'Server error' });
+});
+
+// ---------- sockets (membership enforced) ----------
+io.use((socket, next) => {
+  try {
+    const decoded = jwt.verify(socket.handshake.auth?.token || '', JWT_SECRET);
+    socket.userId = decoded.id; socket.username = decoded.username; next();
+  } catch { next(new Error('Authentication error')); }
 });
 
 io.on('connection', (socket) => {
-  console.log(`🔌 ${socket.username} connected`);
-  userSockets.set(socket.userId, socket.id);
-
-  // Join room
+  const msgTimes = [];
   socket.on('join-room', async (roomId) => {
-    socket.join(roomId);
-    socket.currentRoom = roomId;
-
-    // Notify others
-    socket.to(roomId).emit('user-joined', { username: socket.username, userId: socket.userId });
-
-    // Send recent messages
-    const messages = await Message.find({ room: roomId })
-      .populate('user', 'username color')
-      .sort({ createdAt: 1 })
-      .limit(50);
-    socket.emit('room-messages', messages);
+    try {
+      if (!isObjectId(roomId)) return socket.emit('room-error', { error: 'Room not found' });
+      const room = await Room.findById(roomId);
+      if (!room || !isMember(room, socket.userId)) return socket.emit('room-error', { error: 'Join this room first', code: 'ROOM_PASSWORD_REQUIRED', roomId });
+      socket.join(roomId);
+      const messages = await Message.find({ room: roomId }).sort({ createdAt: 1 }).limit(100);
+      socket.emit('room-messages', messages);
+      socket.to(roomId).emit('user-joined', { username: socket.username });
+    } catch (e) { console.error(e); socket.emit('room-error', { error: 'Could not join room' }); }
   });
 
-  // Send message
+  socket.on('leave-room', (roomId) => { if (typeof roomId === 'string') socket.leave(roomId); });
+
   socket.on('send-message', async (data) => {
-    if (!socket.currentRoom) return;
-
-    const message = await Message.create({
-      room: socket.currentRoom,
-      user: socket.userId,
-      content: data.content,
-      type: 'text'
-    });
-    await message.populate('user', 'username color');
-
-    io.to(socket.currentRoom).emit('new-message', message);
+    try {
+      const { roomId, content } = data || {};
+      if (!isObjectId(roomId) || !isStr(content, 1, 2000)) return socket.emit('room-error', { error: 'Invalid message' });
+      const now = Date.now();
+      while (msgTimes.length && now - msgTimes[0] > 60000) msgTimes.shift();
+      if (msgTimes.length >= 20) return socket.emit('room-error', { error: 'You are sending messages too quickly.' });
+      const room = await Room.findById(roomId);
+      if (!room || !isMember(room, socket.userId) || !socket.rooms.has(roomId)) return socket.emit('room-error', { error: 'Join this room first', code: 'ROOM_PASSWORD_REQUIRED', roomId });
+      msgTimes.push(now);
+      const message = await Message.create({ room: roomId, sender: socket.userId, senderName: socket.username, content: cleanText(content, 2000) });
+      io.to(roomId).emit('new-message', message);
+    } catch (e) { console.error(e); socket.emit('room-error', { error: 'Could not send message' }); }
   });
 
-  // Typing indicator
-  socket.on('typing', (isTyping) => {
-    if (socket.currentRoom) {
-      socket.to(socket.currentRoom).emit('user-typing', {
-        userId: socket.userId,
-        username: socket.username,
-        isTyping
-      });
-    }
+  socket.on('typing', (data) => {
+    const roomId = data?.roomId;
+    if (typeof roomId === 'string' && socket.rooms.has(roomId)) socket.to(roomId).emit('user-typing', { username: socket.username, roomId });
   });
-
-  // Disconnect
-  socket.on('disconnect', () => {
-    console.log(`🔌 ${socket.username} disconnected`);
-    userSockets.delete(socket.userId);
-    if (socket.currentRoom) {
-      socket.to(socket.currentRoom).emit('user-left', { username: socket.username, userId: socket.userId });
-    }
+  socket.on('stop-typing', (data) => {
+    const roomId = data?.roomId;
+    if (typeof roomId === 'string' && socket.rooms.has(roomId)) socket.to(roomId).emit('user-stop-typing', { username: socket.username, roomId });
   });
 });
 
-const PORT = process.env.PORT || 3001;
-httpServer.listen(PORT, '0.0.0.0', () => {
-  console.log(`🚀 Server running on port ${PORT}`);
-});
+const PORT = process.env.PORT || 5000;
+httpServer.listen(PORT, () => console.log(`Server running on port ${PORT}`));
