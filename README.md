@@ -115,3 +115,21 @@ The app is deployed via Tailscale Funnel at:
 ## License
 
 MIT
+
+## Email OTP & Room Passwords
+
+New accounts require email verification: `POST /api/auth/register` emails a 6-digit code (bcrypt-hashed at rest, expires in 10 minutes, max 5 attempts, rate-limited), then `POST /api/auth/verify-otp` creates the account. Existing accounts keep working with username + password (email also accepted at login).
+
+Required server env vars (set on the Render `chat-api` service; without them registration returns `503 SMTP_NOT_CONFIGURED` and no account/code is created):
+
+```
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=you@gmail.com
+SMTP_PASS=<Gmail App Password, not your account password>
+SMTP_FROM=you@gmail.com
+```
+
+Any SMTP provider works with the same five variables (use port 465 for implicit TLS).
+
+Rooms may have an optional password (bcrypt-hashed). Joining a protected room requires it via `POST /api/rooms/:id/join`; message history and socket join/send are restricted to room members.
