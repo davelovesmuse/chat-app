@@ -18,7 +18,7 @@ services:
       - key: JWT_SECRET
         generateValue: true
       - key: CLIENT_URL
-        value: https://chat-frontend.onrender.com
+        value: https://chat-frontend-t5gp.onrender.com
     healthCheckPath: /api/health
     autoDeploy: true
 
@@ -30,7 +30,7 @@ services:
     staticPublishPath: client/dist
     envVars:
       - key: VITE_API_URL
-        value: https://chat-api.onrender.com
+        value: https://chat-api-jldy.onrender.com
     routes:
       - type: rewrite
         source: /*
