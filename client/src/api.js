@@ -1,4 +1,12 @@
-const API_BASE = import.meta.env.VITE_API_URL || '/api';
+// VITE_API_URL is the API origin (also used for the socket connection),
+// e.g. https://chat-api-jldy.onrender.com -- REST routes live under /api.
+// Accept a value that already ends in /api too, so either form works.
+const rawApiUrl = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+const API_BASE = !rawApiUrl
+  ? '/api'
+  : rawApiUrl.endsWith('/api')
+    ? rawApiUrl
+    : rawApiUrl + '/api';
 
 const getHeaders = (token) => ({
   'Content-Type': 'application/json',
