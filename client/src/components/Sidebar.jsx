@@ -1,119 +1,134 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useChatStore, useAuthStore } from '../store';
-import { fetchRooms, createRoom } from '../api';
-import { useEffect } from 'react';
+import { fetchRooms, createRoom, joinRoom, leaveRoom } from '../api';
 
-export default function Sidebar({ socket, onCloseSidebar }) {
+export default function Sidebar({ isOpen, onCloseSidebar }) {
   const { rooms, currentRoom, setRooms, addRoom, setCurrentRoom } = useChatStore();
-  const { token, user } = useAuthStore();
+  const { token, user, logout } = useAuthStore();
+  const [search, setSearch] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [newRoomName, setNewRoomName] = useState('');
   const [newRoomDesc, setNewRoomDesc] = useState('');
+  const [newRoomPassword, setNewRoomPassword] = useState('');
   const [creating, setCreating] = useState(false);
-
-  useEffect(() => {
-    if (token) loadRooms();
-  }, [token]);
+  const [joinTarget, setJoinTarget] = useState(null);
+  const [joinPassword, setJoinPassword] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
 
   const loadRooms = async () => {
     const data = await fetchRooms(token);
-    if (!data.error) setRooms(data);
+    if (Array.isArray(data)) setRooms(data);
+  };
+  useEffect(() => { if (token) loadRooms(); }, [token]);
+
+  const openRoom = (room) => { setCurrentRoom(room); setJoinTarget(null); setJoinPassword(''); setError(''); onCloseSidebar?.(); };
+
+  const handleSelect = async (room) => {
+    setError('');
+    if (room.isMember) return openRoom(room);
+    if (room.hasPassword) { setJoinTarget(room); setJoinPassword(''); return; }
+    setBusy(true);
+    const res = await joinRoom(token, room._id);
+    setBusy(false);
+    if (res.ok) { setRooms(rooms.map(r => r._id === res._id ? res : r)); openRoom(res); }
+    else setError(res.error || 'Could not join room');
+  };
+
+  const handleJoin = async (e) => {
+    e.preventDefault(); setError(''); setBusy(true);
+    const res = await joinRoom(token, joinTarget._id, joinPassword);
+    setBusy(false);
+    if (res.ok) { setRooms(rooms.map(r => r._id === res._id ? res : r)); openRoom(res); }
+    else setError(res.error || 'Could not join room');
+  };
+
+  const handleLeave = async (room) => {
+    setBusy(true);
+    const res = await leaveRoom(token, room._id);
+    setBusy(false);
+    if (res.ok) {
+      setRooms(rooms.map(r => r._id === res._id ? res : r));
+      if (currentRoom?._id === room._id) setCurrentRoom(null);
+    } else setError(res.error || 'Could not leave room');
   };
 
   const handleCreateRoom = async (e) => {
-    e.preventDefault();
+    e.preventDefault(); setError('');
     if (!newRoomName.trim()) return;
     setCreating(true);
-    const res = await createRoom(token, newRoomName.trim(), newRoomDesc.trim());
-    if (!res.error) {
-      addRoom(res);
-      setCurrentRoom(res);
-      setShowCreate(false);
-      setNewRoomName('');
-      setNewRoomDesc('');
-      onCloseSidebar?.();
-    }
+    const res = await createRoom(token, newRoomName.trim(), newRoomDesc.trim(), newRoomPassword);
     setCreating(false);
+    if (res.ok) {
+      addRoom(res); setCurrentRoom(res); setShowCreate(false);
+      setNewRoomName(''); setNewRoomDesc(''); setNewRoomPassword('');
+      onCloseSidebar?.();
+    } else setError(res.error || 'Could not create room');
   };
 
-  const getInitials = (name) => name.slice(0, 2).toUpperCase();
+  const getInitials = (name) => (name || '?').slice(0, 2).toUpperCase();
   const getRoomColor = (name) => {
     let hash = 0;
     for (let i = 0; i < name.length; i++) hash = name.charCodeAt(i) + ((hash << 5) - hash);
     return '#' + ((hash & 0xffffff) + 0x1000000).toString(16).slice(1);
   };
+  const visibleRooms = rooms.filter(r => r.name.toLowerCase().includes(search.trim().toLowerCase()));
 
   return (
-    <aside className="sidebar" role="navigation" aria-label="Chat rooms">
+    <aside className={`sidebar ${isOpen ? 'open' : ''}`} role="navigation" aria-label="Chat rooms">
       <div className="sidebar-header">
         <h2>Rooms</h2>
-        <button className="menu-btn" onClick={onCloseSidebar} aria-label="Close sidebar">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-        </button>
+        <button className="menu-btn sidebar-close" onClick={onCloseSidebar} aria-label="Close sidebar">✕</button>
       </div>
-
       <div className="sidebar-search">
-        <input type="search" placeholder="Search rooms..." className="form-input" aria-label="Search rooms" />
+        <input type="search" placeholder="Search rooms..." className="form-input" aria-label="Search rooms" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
-
-      <div className="room-list" role="list">
-        {rooms.length === 0 ? (
-          <div className="empty-state" style={{padding: '1rem', fontSize: '0.875rem'}}>
-            No rooms yet. Create one!
+      {error && <div className="sidebar-error" role="alert">{error}</div>}
+      {joinTarget && (
+        <form className="join-room-form" onSubmit={handleJoin}>
+          <p>🔒 <strong>{joinTarget.name}</strong> is password-protected.</p>
+          <label htmlFor="room-password" className="form-label">Room password</label>
+          <input id="room-password" type="password" className="form-input" value={joinPassword} onChange={(e) => setJoinPassword(e.target.value)} required autoFocus autoComplete="current-password" maxLength="72" />
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Joining…' : 'Join Room'}</button>
+            <button type="button" className="btn btn-secondary" onClick={() => setJoinTarget(null)}>Cancel</button>
           </div>
-        ) : (
-          rooms.map((room) => (
-            <button
-              key={room._id}
-              className={`room-item ${currentRoom?._id === room._id ? 'active' : ''}`}
-              onClick={() => { setCurrentRoom(room); onCloseSidebar?.(); }}
-              role="listitem"
-              aria-current={currentRoom?._id === room._id ? 'true' : 'false'}
-            >
-              <div className="room-avatar" style={{background: getRoomColor(room.name)}}>{getInitials(room.name)}</div>
-              <div className="room-info">
-                <div className="room-name">{room.name}</div>
-                {room.description && <div className="room-desc">{room.description}</div>}
-              </div>
+        </form>
+      )}
+      <div className="room-list" role="list">
+        {visibleRooms.length === 0 ? (
+          <div className="empty-state">No rooms yet. Create one!</div>
+        ) : visibleRooms.map((room) => (
+          <div key={room._id} className={`room-item ${currentRoom?._id === room._id ? 'active' : ''}`} role="listitem">
+            <button type="button" className="room-main" onClick={() => handleSelect(room)} disabled={busy} aria-current={currentRoom?._id === room._id ? 'true' : 'false'}>
+              <span className="room-avatar" style={{ background: getRoomColor(room.name) }}>{getInitials(room.name)}</span>
+              <span className="room-info">
+                <span className="room-name">{room.hasPassword ? '🔒 ' : ''}{room.name}</span>
+                {room.description && <span className="room-desc">{room.description}</span>}
+              </span>
             </button>
-          ))
-        )}
+            {room.isMember && <button type="button" className="room-leave" onClick={() => handleLeave(room)} disabled={busy} aria-label={`Leave ${room.name}`}>Leave</button>}
+          </div>
+        ))}
       </div>
-
       <div className="sidebar-footer">
         {showCreate ? (
-          <form onSubmit={handleCreateRoom} style={{display: 'flex', flexDirection: 'column', gap: '0.5rem'}}>
-            <input
-              type="text"
-              className="form-input"
-              placeholder="Room name"
-              value={newRoomName}
-              onChange={(e) => setNewRoomName(e.target.value)}
-              required
-              autoFocus
-              aria-label="Room name"
-            />
-            <input
-              type="text"
-              className="form-input"
-              placeholder="Description (optional)"
-              value={newRoomDesc}
-              onChange={(e) => setNewRoomDesc(e.target.value)}
-              aria-label="Room description"
-            />
-            <div style={{display: 'flex', gap: '0.5rem'}}>
-              <button type="submit" className="btn btn-primary" style={{flex: 1}} disabled={creating}>
-                {creating ? 'Creating...' : 'Create'}
-              </button>
+          <form onSubmit={handleCreateRoom} className="create-room-form">
+            <input type="text" className="form-input" placeholder="Room name" value={newRoomName} onChange={(e) => setNewRoomName(e.target.value)} required autoFocus maxLength="60" aria-label="Room name" />
+            <input type="text" className="form-input" placeholder="Description (optional)" value={newRoomDesc} onChange={(e) => setNewRoomDesc(e.target.value)} maxLength="200" aria-label="Room description" />
+            <input type="password" className="form-input" placeholder="Room password (optional)" value={newRoomPassword} onChange={(e) => setNewRoomPassword(e.target.value)} minLength="4" maxLength="72" autoComplete="new-password" aria-label="Room password (optional)" />
+            <div className="form-actions">
+              <button type="submit" className="btn btn-primary" disabled={creating}>{creating ? 'Creating…' : 'Create'}</button>
               <button type="button" className="btn btn-secondary" onClick={() => setShowCreate(false)}>Cancel</button>
             </div>
           </form>
         ) : (
-          <button className="create-room-btn" onClick={() => setShowCreate(true)} aria-label="Create new room">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-            Create Room
-          </button>
+          <button className="create-room-btn" onClick={() => setShowCreate(true)} aria-label="Create new room">+ Create Room</button>
         )}
+        <div className="sidebar-user">
+          <span>{user?.username}</span>
+          <button type="button" className="btn btn-secondary" onClick={logout}>Log out</button>
+        </div>
       </div>
     </aside>
   );

@@ -1,55 +1,25 @@
 // VITE_API_URL is the API origin (also used for the socket connection),
 // e.g. https://chat-api-jldy.onrender.com -- REST routes live under /api.
-// Accept a value that already ends in /api too, so either form works.
 const rawApiUrl = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
-const API_BASE = !rawApiUrl
-  ? '/api'
-  : rawApiUrl.endsWith('/api')
-    ? rawApiUrl
-    : rawApiUrl + '/api';
-
+const API_BASE = !rawApiUrl ? '/api' : rawApiUrl.endsWith('/api') ? rawApiUrl : rawApiUrl + '/api';
 const getHeaders = (token) => ({
   'Content-Type': 'application/json',
   ...(token && { Authorization: `Bearer ${token}` })
 });
-
-export async function register(username, password) {
-  const res = await fetch(`${API_BASE}/auth/register`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password })
-  });
-  return res.json();
+async function request(path, options = {}) {
+  const res = await fetch(`${API_BASE}${path}`, options);
+  const data = await res.json().catch(() => ({}));
+  if (Array.isArray(data)) return data;
+  return { ...data, ok: res.ok, status: res.status };
 }
+const post = (path, body, token) => request(path, { method: 'POST', headers: getHeaders(token), body: JSON.stringify(body || {}) });
 
-export async function login(username, password) {
-  const res = await fetch(`${API_BASE}/auth/login`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password })
-  });
-  return res.json();
-}
-
-export async function fetchRooms(token) {
-  const res = await fetch(`${API_BASE}/rooms`, {
-    headers: getHeaders(token)
-  });
-  return res.json();
-}
-
-export async function createRoom(token, name, description) {
-  const res = await fetch(`${API_BASE}/rooms`, {
-    method: 'POST',
-    headers: getHeaders(token),
-    body: JSON.stringify({ name, description })
-  });
-  return res.json();
-}
-
-export async function fetchMessages(token, roomId) {
-  const res = await fetch(`${API_BASE}/rooms/${roomId}/messages`, {
-    headers: getHeaders(token)
-  });
-  return res.json();
-}
+export const register = (username, email, password) => post('/auth/register', { username, email, password });
+export const verifyOtp = (email, otp) => post('/auth/verify-otp', { email, otp });
+export const resendOtp = (email) => post('/auth/resend-otp', { email });
+export const login = (username, password) => post('/auth/login', { username, password });
+export const fetchRooms = (token) => request('/rooms', { headers: getHeaders(token) });
+export const createRoom = (token, name, description, password) => post('/rooms', { name, description, ...(password ? { password } : {}) }, token);
+export const joinRoom = (token, roomId, password) => post(`/rooms/${roomId}/join`, password ? { password } : {}, token);
+export const leaveRoom = (token, roomId) => post(`/rooms/${roomId}/leave`, {}, token);
+export const fetchMessages = (token, roomId) => request(`/messages/${roomId}`, { headers: getHeaders(token) });
