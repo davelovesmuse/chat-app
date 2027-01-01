@@ -323,7 +323,7 @@ io.on('connection', (socket) => {
       if (!isObjectId(roomId)) return socket.emit('room-error', { error: 'Room not found' });
       const room = await Room.findById(roomId);
       if (!room || !isMember(room, socket.userId)) return socket.emit('room-error', { error: 'Join this room first', code: 'ROOM_PASSWORD_REQUIRED', roomId });
-      socket.join(roomId);
+      socket.join(roomId); socket.currentRoom = roomId;
       const messages = await Message.find({ room: roomId }).sort({ createdAt: 1 }).limit(100);
       socket.emit('room-messages', messages);
       socket.to(roomId).emit('user-joined', { username: socket.username });
@@ -334,7 +334,8 @@ io.on('connection', (socket) => {
 
   socket.on('send-message', async (data) => {
     try {
-      const { roomId, content } = data || {};
+      let { roomId, content } = data || {};
+      roomId = roomId || socket.currentRoom;
       if (!isObjectId(roomId) || !isStr(content, 1, 2000)) return socket.emit('room-error', { error: 'Invalid message' });
       const now = Date.now();
       while (msgTimes.length && now - msgTimes[0] > 60000) msgTimes.shift();
@@ -348,7 +349,7 @@ io.on('connection', (socket) => {
   });
 
   socket.on('typing', (data) => {
-    const roomId = data?.roomId;
+    const roomId = data?.roomId || socket.currentRoom;
     if (typeof roomId === 'string' && socket.rooms.has(roomId)) socket.to(roomId).emit('user-typing', { username: socket.username, roomId });
   });
   socket.on('stop-typing', (data) => {
