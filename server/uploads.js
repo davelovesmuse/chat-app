@@ -49,9 +49,9 @@ export function validateFile(file){
 }
 function bucket(){ if(!mongoose.connection.db) throw new Error('Database not ready'); return new mongoose.mongo.GridFSBucket(mongoose.connection.db,{bucketName:'uploads'}); }
 const limiter=(max)=>rateLimit({windowMs:15*60*1000,max,standardHeaders:true,legacyHeaders:false,message:{error:'Too many requests, please try again later.'}});
-const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:MAX_FILE_SIZE,files:1,fields:2,fieldSize:4096,parts:4},fileFilter:(req,file,cb)=>{ const ext=extOf(file.originalname); if(!ALLOWED[ext]||BLOCKED.has(ext)) return cb(Object.assign(new Error('File type not allowed'),{status:415})); cb(null,true); }});
+const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:MAX_FILE_SIZE,files:1,fields:2,fieldSize:4096,parts:4},fileFilter:(req,file,cb)=>{ const ext=extOf(file.originalname); if(ext!=='bin'&&(!ALLOWED[ext]||BLOCKED.has(ext))) return cb(Object.assign(new Error('File type not allowed'),{status:415})); cb(null,true); }});
 
-export function registerUploadRoutes(app,{auth,Room,Message,isMember,cleanText,emitToRoom}){
+export function registerUploadRoutes(app,{auth,Room,Message,isMember,cleanText,validEncrypted,emitToRoom}){
   app.post('/api/rooms/:roomId/messages/file',auth,limiter(30),(req,res)=>{
     upload.single('file')(req,res,async(err)=>{
       if(err){ const status=err.code==='LIMIT_FILE_SIZE'?413:(err.status||400); return res.status(status).json({error:err.code==='LIMIT_FILE_SIZE'?'File is larger than 10 MB':err.message}); }
@@ -62,10 +62,10 @@ export function registerUploadRoutes(app,{auth,Room,Message,isMember,cleanText,e
         const room=await Room.findById(roomId);
         if(!room) return res.status(404).json({error:'Room not found'});
         if(!isMember(room,req.user.id)) return res.status(403).json({error:'Join this room first',code:'ROOM_PASSWORD_REQUIRED',roomId});
-        const v=validateFile(req.file); if(v.error) return res.status(415).json({error:v.error});
-        const caption=cleanText(req.body?.content||'',2000);
-        fileId=await new Promise((resolve,reject)=>{ const s=bucket().openUploadStream(v.filename,{contentType:v.mimeType,metadata:{room:roomId,uploader:String(req.user.id),mimeType:v.mimeType,kind:v.kind}}); s.on('error',reject); s.on('finish',()=>resolve(s.id)); s.end(req.file.buffer); });
-        const msg=await Message.create({room:roomId,sender:req.user.id,senderName:req.user.username,content:caption,attachment:{fileId,filename:v.filename,mimeType:v.mimeType,size:req.file.size,kind:v.kind}});
+        let encrypted; try{ encrypted=JSON.parse(req.body?.encrypted||'null'); }catch{ encrypted=null; } if(req.body?.content || !validEncrypted(encrypted) || encrypted.keyId!==room.e2eeKeyId) return res.status(400).json({error:'Files must be end-to-end encrypted'});
+        const caption='';
+        fileId=await new Promise((resolve,reject)=>{ const s=bucket().openUploadStream('encrypted.bin',{contentType:'application/octet-stream',metadata:{room:roomId,uploader:String(req.user.id),encrypted:true}}); s.on('error',reject); s.on('finish',()=>resolve(s.id)); s.end(req.file.buffer); });
+        const msg=await Message.create({room:roomId,sender:req.user.id,senderName:req.user.username,content:caption,encrypted:{v:1,alg:'AES-GCM',keyId:encrypted.keyId,iv:encrypted.iv,ciphertext:encrypted.ciphertext},attachment:{fileId,filename:'encrypted.bin',mimeType:'application/octet-stream',size:req.file.size,kind:'file'}});
         const populated=await msg.populate('sender','username');
         emitToRoom(roomId,populated);
         return res.status(201).json(populated);
