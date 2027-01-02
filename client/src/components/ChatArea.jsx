@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { useChatStore, useAuthStore } from '../store';
 import Message from './Message'; import KlipyStickerPicker from './KlipyStickerPicker.jsx';
-import TypingIndicator from './TypingIndicator'; import { syncRoomKey, encryptTextMessage, encryptFileMessage, decryptMessage } from '../e2ee';
+import TypingIndicator from './TypingIndicator'; import { syncRoomKey, encryptTextMessage, encryptFileMessage, decryptMessage, fingerprintOf, safetyNumberFor, acknowledgeKeyChange, rotateRoomKey } from '../e2ee';
 
 // Built-in Unicode sticker pack. TikTok publishes no official public
 // sticker API/embed for third-party chat (its developer products cover
@@ -44,7 +44,10 @@ function StickerPicker({ tab, setTab, recent, onSticker, onEmoji, onClose }) {
   const [socket, setSocket] = useState(null);
   const [pendingFile, setPendingFile] = useState(null);
   const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState('');   const [e2eeStatus, setE2eeStatus] = useState('waiting');
+  const [uploadError, setUploadError] = useState('');   const [e2eeStatus, setE2eeStatus] = useState('waiting'); const [keyWarnings,setKeyWarnings]=useState([]); const [roomMembers,setRoomMembers]=useState([]); const [showSafety,setShowSafety]=useState(false); const [safetyRows,setSafetyRows]=useState([]);
+  useEffect(()=>{ if(!showSafety) return; let live=true; (async()=>{ const rows=[]; for(const m of roomMembers){ if(!m.publicKey) continue; rows.push({id:m._id||m.id,username:m.username||m._id,fingerprint:await fingerprintOf(m.publicKey),safety:await safetyNumberFor(m.publicKey)}); } if(live) setSafetyRows(rows); })(); return ()=>{live=false}; },[showSafety,roomMembers]);
+  const removeMember=async(m)=>{ if(!window.confirm(`Remove ${m.username||'member'}? The room key will be rotated.`)) return; const r=await fetch(`${API_URL}/api/rooms/${currentRoom._id}/members/${m._id||m.id}`,{method:'DELETE',headers:{Authorization:`Bearer ${token}`}}); if(!r.ok){alert('Could not remove member');return;} await rotateRoomKey(token,user,currentRoom._id); const st=await syncRoomKey(token,user,currentRoom._id,true); setE2eeStatus(st.status); if(st.members) setRoomMembers(st.members); };
+
   const [connected, setConnected] = useState(false);
   const [showStickers, setShowStickers] = useState(false);
   const [pickerTab, setPickerTab] = useState('stickers');
@@ -67,12 +70,12 @@ function StickerPicker({ tab, setTab, recent, onSticker, onEmoji, onClose }) {
     newSocket.on('new-message', async (msg) => addMessage(await decryptMessage(token, user, msg.room, msg)));
     newSocket.on('user-joined', (data) => addMessage({ _id: Date.now().toString(), type: 'system', content: `${data.username} joined the room`, createdAt: new Date().toISOString() }));
     newSocket.on('user-left', (data) => addMessage({ _id: Date.now().toString(), type: 'system', content: `${data.username} left the room`, createdAt: new Date().toISOString() }));
-    newSocket.on('user-typing', ({ userId, username, isTyping }) => { if (userId !== user.id) setTyping(userId, username, isTyping); }); const onKeyEvent = async () => { const roomId = currentRoom?._id; if (!roomId) return; try { const st = await syncRoomKey(token, user, roomId, true); setE2eeStatus(st.status); if (st.status === 'ready') { const cur = useChatStore.getState().messages; setMessages(await Promise.all(cur.map((m) => m.locked ? decryptMessage(token, user, roomId, m) : m))); } } catch { setE2eeStatus('waiting'); } }; newSocket.on('room-keys-updated', onKeyEvent); newSocket.on('room-key-request', onKeyEvent);
+    newSocket.on('user-typing', ({ userId, username, isTyping }) => { if (userId !== user.id) setTyping(userId, username, isTyping); }); const onKeyEvent = async () => { const roomId = currentRoom?._id; if (!roomId) return; try { const st = await syncRoomKey(token, user, roomId, true); setE2eeStatus(st.status); if(st.keyWarnings) setKeyWarnings(st.keyWarnings); if(st.members?.length) setRoomMembers(st.members); if (st.status === 'ready') { const cur = useChatStore.getState().messages; setMessages(await Promise.all(cur.map((m) => m.locked ? decryptMessage(token, user, roomId, m) : m))); } } catch { setE2eeStatus('waiting'); } }; newSocket.on('room-keys-updated', onKeyEvent); newSocket.on('room-key-request', onKeyEvent);
     setSocket(newSocket);
     return () => newSocket.close();
   }, [token, user, currentRoom, setMessages, addMessage, setTyping, SOCKET_URL]);
 
-  useEffect(() => { if (socket && currentRoom) socket.emit('join-room', currentRoom._id); }, [socket, currentRoom]); useEffect(() => { if (!currentRoom || !token || !user) return undefined; const roomId = currentRoom._id; const refresh = async () => { try { const st = await syncRoomKey(token, user, roomId, true); setE2eeStatus(st.status); if (st.status === 'ready') { const cur = useChatStore.getState().messages; if (cur.some((m) => m.locked)) setMessages(await Promise.all(cur.map((m) => m.locked ? decryptMessage(token, user, roomId, m) : m))); } } catch { setE2eeStatus('waiting'); } }; refresh(); const timer = setInterval(refresh, 20000); return () => clearInterval(timer); }, [currentRoom?._id, token, user?.id]);
+  useEffect(() => { if (socket && currentRoom) socket.emit('join-room', currentRoom._id); }, [socket, currentRoom]); useEffect(() => { if (!currentRoom || !token || !user) return undefined; const roomId = currentRoom._id; const refresh = async () => { try { const st = await syncRoomKey(token, user, roomId, true); setE2eeStatus(st.status); if(st.keyWarnings) setKeyWarnings(st.keyWarnings); if(st.members?.length) setRoomMembers(st.members); if (st.status === 'ready') { const cur = useChatStore.getState().messages; if (cur.some((m) => m.locked)) setMessages(await Promise.all(cur.map((m) => m.locked ? decryptMessage(token, user, roomId, m) : m))); } } catch { setE2eeStatus('waiting'); } }; refresh(); const timer = setInterval(refresh, 20000); return () => clearInterval(timer); }, [currentRoom?._id, token, user?.id]);
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
   useEffect(() => { setShowStickers(false); }, [currentRoom]);
 
@@ -142,7 +145,7 @@ function StickerPicker({ tab, setTab, recent, onSticker, onEmoji, onClose }) {
       <header className="chat-header">
         <div className="chat-header-info">
           <div className="chat-avatar" style={{ background: `hsl(${(currentRoom._id.split('').reduce((a,c)=>a+c.charCodeAt(0),0)%360)}, 70%, 50%)` }}>{currentRoom.name.slice(0,2).toUpperCase()}</div>
-          <div><div className="chat-title">{currentRoom.name} <span className="e2ee-badge" title="End-to-end encrypted: the server stores ciphertext only">{e2eeStatus === 'ready' ? '🔒 E2EE' : '⏳ E2EE key pending'}</span></div>{currentRoom.description && <div className="chat-subtitle">{currentRoom.description}</div>}</div>
+          <div><div className="chat-title">{currentRoom.name} <button type="button" className={`e2ee-badge ${e2eeStatus}`} title="Verify safety numbers" onClick={()=>setShowSafety(v=>!v)}>{e2eeStatus==='ready'?'🔒 E2EE · Verify':e2eeStatus==='waiting'?'🔒 E2EE · waiting for key':'🔒 E2EE'}</button>{keyWarnings.length>0&&<div role="alert" style={{background:'#7f1d1d',color:'#fff',padding:'8px 12px',fontSize:13}}>⚠️ Security key changed for {keyWarnings.map(w=>w.username).join(', ')}. Verify their safety number out of band before trusting new messages. {keyWarnings.map(w=><button key={w.userId} type="button" onClick={()=>{acknowledgeKeyChange(w.userId,w.newFingerprint);setKeyWarnings(keyWarnings.filter(x=>x.userId!==w.userId));}}>I verified {w.username}</button>)}</div>}{showSafety&&<div style={{padding:'10px 14px',fontSize:13,borderBottom:'1px solid #333'}}><strong>Safety numbers</strong><div>Compare these with each member out of band. A changed number means their device key changed.</div>{safetyRows.length===0?<div>No member keys loaded yet.</div>:safetyRows.map(r=><div key={r.id} style={{marginTop:8}}><div>{r.username} {String(currentRoom.createdBy)===String(user.id)&&String(r.id)!==String(user.id)&&<button type="button" onClick={()=>removeMember(r)}>Remove &amp; rotate key</button>}</div><code style={{wordBreak:'break-all'}}>{r.safety}</code><div><code style={{wordBreak:'break-all',opacity:.75}}>{r.fingerprint}</code></div></div>)}</div>}</div>{currentRoom.description && <div className="chat-subtitle">{currentRoom.description}</div>}</div>
         </div>
         <div className="chat-actions"><span className={`icon-btn ${connected ? '' : 'disconnected'}`} title={connected ? 'Connected' : 'Disconnected'}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">{connected ? <circle cx="12" cy="12" r="10" fill="currentColor"/> : <circle cx="12" cy="12" r="10"/>}</svg></span></div>
       </header>

@@ -150,5 +150,14 @@ Messages, stickers, file bytes, captions and file metadata are encrypted in the 
 
 - **No key backup.** Private/room keys are not backed up or synced. On a new device or after clearing site data, history stays locked until an existing room member who still has the key comes online and re-wraps it for the new device. If every member loses their keys, encrypted history is unrecoverable.
 - A member who joins while nobody with the room key is online cannot read or send until a key holder next opens the room.
-- There is no key rotation on member removal/leave and no forward secrecy: anyone who obtained the room key can decrypt that room's messages. Metadata (room membership, sender, timestamps, message/file sizes) is not encrypted.
-- Public keys are trusted on first use via the server; a malicious server could substitute public keys for future wraps. Verify fingerprints out of band for high-assurance use (not yet exposed in the UI).
+- Room keys rotate on member leave/removal (see below); no per-message forward secrecy within a generation.
+- Public keys are trusted on first use via the server; verify safety numbers out of band and heed key-change warnings.
+
+
+## Safety numbers & key rotation (E2EE v2)
+
+- Click the **E2EE · Verify** badge in a room to see each member's safety number and public-key fingerprint; compare out of band. If a member's key changes, a warning banner appears until you acknowledge it after verification.
+- Room keys are wrapped with ECDH P-256 + HKDF-SHA-256, bound (salt/info/AAD) to room, sender, recipient and both public-key fingerprints. Messages use AES-GCM with random 96-bit IVs and AAD bound to room/sender/keyId. File chunks (format 3) use per-chunk random 96-bit IVs and AAD bound to fileId/index/chunk-count/final-flag/room/sender/keyId; chunk count and total length are verified on download. Legacy v1 messages/files remain decryptable.
+- When a member leaves or is removed by the room creator, the server flags rotation, strips their wrapped keys, and the next online key holder rotates to a fresh room key re-wrapped for remaining members. Previous generations are archived (wrapped only for remaining members) so history stays readable.
+- Identity private keys are generated non-extractable and verified on load (`extractable===false`); an extractable/invalid stored key is discarded and a new identity generated (peers will see a key-change warning).
+- CSP is strict (`script-src 'self'`, no inline scripts/event handlers, `object-src 'none'`, `frame-ancestors 'none'`); inline styles are limited to `style-src-attr` for React. No third-party scripts are loaded, so SRI is not applicable; the only external stylesheet is Google Fonts CSS, whose contents vary by user agent and cannot carry a fixed SRI hash — self-host fonts if SRI is required. Encrypted metadata is size-limited server-side (IV/keyId/ciphertext, wrapped-key count/fields, filename/MIME lengths, 16 KB JSON bodies).

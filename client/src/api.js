@@ -37,8 +37,8 @@ export async function fetchAttachmentBlob(token, fileId, download=false) {
 // --- E2EE key distribution (public keys + wrapped room keys only) ---
 export const uploadPublicKey = (token, publicKey) => request('/users/me/public-key', { method: 'PUT', headers: getHeaders(token), body: JSON.stringify({ publicKey }) });
 export const fetchRoomKeys = (token, roomId) => request(`/rooms/${roomId}/keys`, { headers: getHeaders(token) });
-export async function postWrappedKeys(token, roomId, keyId, wrappedKeys) {
-  const res = await post(`/rooms/${roomId}/keys`, { keyId, wrappedKeys }, token);
+export async function postWrappedKeys(token, roomId, keyId, wrappedKeys, opts={}) {
+  const res = await post(`/rooms/${roomId}/keys`, { keyId, wrappedKeys, ...opts }, token);
   if (!res.ok) throw new Error(res.error || 'Could not share room key');
   return res;
 }
