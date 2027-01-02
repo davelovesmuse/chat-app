@@ -57,3 +57,6 @@ export const googleLogin = (credential) => post('/auth/google', { credential });
 export const fetchAuthConfig = () => request('/auth/config');
 export const editMessage = (token, messageId, encrypted) => request(`/messages/${encodeURIComponent(messageId)}`, { method: 'PATCH', headers: getHeaders(token), body: JSON.stringify({ encrypted }) });
 export const deleteMessage = (token, messageId) => request(`/messages/${encodeURIComponent(messageId)}`, { method: 'DELETE', headers: getHeaders(token) });
+
+export const fetchTrendingStickers = (token) => request('/stickers/trending', { headers: getHeaders(token) });
+export const searchStickers = (token, q) => request('/stickers/search?q=' + encodeURIComponent(q), { headers: getHeaders(token) });
