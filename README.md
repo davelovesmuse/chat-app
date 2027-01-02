@@ -4,7 +4,7 @@ A full-stack real-time chat application built with the MERN stack and Socket.io.
 
 ## Features
 
-- 🔐 **JWT Authentication** - Secure register/login with token persistence
+- 🔐 **JWT Authentication** - Register/login, rotating refresh tokens, email-OTP password reset - 🔒 **End-to-end encryption** - Per-room AES-GCM keys wrapped for members (WebCrypto); server stores ciphertext only. Optional passphrase-encrypted room-key backup (server stores only the encrypted blob; identity keys are not backed up). No forward secrecy or key rotation on member leave; metadata is not encrypted; legacy plaintext stays plaintext and is labelled in the UI.
 - 🏠 **Room Management** - Create and join chat rooms
 - 💬 **Real-time Messaging** - Instant message delivery via WebSockets
 - ✍️ **Typing Indicators** - See when others are typing
