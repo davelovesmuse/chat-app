@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useAuthStore } from '../store';
-import { register, verifyOtp, resendOtp, login, forgotPassword, resetPassword } from '../api';
+import { register, verifyOtp, resendOtp, login, forgotPassword, resetPassword, googleLogin, fetchAuthConfig } from '../api';
 
 export default function Auth() {
   const [isLogin, setIsLogin] = useState(true);
@@ -16,6 +16,18 @@ export default function Auth() {
 
   const switchMode = () => { setIsLogin(!isLogin); setOtpStep(false); setResetStep(0); setError(''); setNotice(''); };
 
+  const googleButtonRef = useRef(null);
+  const [googleClientId, setGoogleClientId] = useState(import.meta.env.VITE_GOOGLE_CLIENT_ID || '');
+  useEffect(() => { if (googleClientId) return; fetchAuthConfig().then((c) => { if (c.googleClientId) setGoogleClientId(c.googleClientId); }).catch(() => {}); }, [googleClientId]);
+  const handleGoogleCredential = async (response) => { setError(''); setNotice(''); setLoading(true); try { const res = await googleLogin(response.credential); if (!res.ok) throw new Error(res.error || 'Could not sign in with Google'); setAuth(res.user, res.token, res.refreshToken); } catch (err) { setError(err.message || 'Could not sign in with Google'); } finally { setLoading(false); } };
+  useEffect(() => {
+    if (!googleClientId || otpStep || resetStep > 0) return undefined;
+    let cancelled = false;
+    const renderGoogleButton = () => { if (cancelled || !window.google?.accounts?.id || !googleButtonRef.current) return; window.google.accounts.id.initialize({ client_id: googleClientId, callback: handleGoogleCredential, auto_select: false, cancel_on_tap_outside: true }); googleButtonRef.current.innerHTML = ''; window.google.accounts.id.renderButton(googleButtonRef.current, { theme: 'outline', size: 'large', type: 'standard', shape: 'rectangular', text: 'continue_with', logo_alignment: 'left', width: 320 }); };
+    if (window.google?.accounts?.id) { renderGoogleButton(); } else { const src = 'https://accounts.google.com/gsi/client'; let script = document.querySelector('script[src="' + src + '"]'); if (!script) { script = document.createElement('script'); script.src = src; script.async = true; script.defer = true; document.head.appendChild(script); } script.addEventListener('load', renderGoogleButton); }
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [googleClientId, isLogin, otpStep, resetStep]);
   const handleSubmit = async (e) => {
     e.preventDefault(); setError(''); setNotice(''); setLoading(true);
     try {
@@ -83,6 +95,7 @@ export default function Auth() {
             {loading ? 'Please wait…' : resetStep === 1 ? 'Send Reset Code' : resetStep === 2 ? 'Update Password' : otpStep ? 'Verify & Create Account' : isLogin ? 'Sign In' : 'Send Verification Code'}
           </button>
         </form>
+        {resetStep === 0 && !otpStep && googleClientId && (<><div className="auth-divider"><span>or</span></div><div className="google-signin" ref={googleButtonRef} aria-label="Continue with Google"></div></>)}
         {otpStep && (<>
           {isLogin && resetStep === 0 && !otpStep && <p className="auth-switch"><button type="button" onClick={() => { setResetStep(1); setOtp('000000'); setError(''); setNotice('Enter your account email to receive a reset code.'); }}>Forgot password?</button></p>} {resetStep > 0 && <p className="auth-switch"><button type="button" onClick={() => { setResetStep(0); setOtp(''); setError(''); setNotice(''); }}>Back to sign in</button></p>} <p className="auth-switch">Did not get it? <button type="button" onClick={handleResend} disabled={loading}>Resend code</button>
             {' · '}<button type="button" onClick={() => setOtpStep(false)} disabled={loading}>Change details</button>
