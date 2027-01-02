@@ -136,3 +136,19 @@ Rooms may have an optional password (bcrypt-hashed). Joining a protected room re
 
 ## File & photo sharing
 Rooms support photo/file attachments (max 10 MB) via the 📎 button. Files are stored in MongoDB GridFS (no paid storage), validated by extension allowlist + magic bytes (executables/scripts/HTML/SVG and double extensions blocked), filenames sanitised, uploads rate-limited, and downloads require authentication plus room membership. Images preview inline; every attachment can be downloaded. The mobile UI uses a dark Instagram-style layout with a bottom navigation bar, full-width chat and a fixed composer; desktop keeps the sidebar.
+
+
+## End-to-end encryption (E2EE)
+
+Messages, stickers, file bytes, captions and file metadata are encrypted in the browser with WebCrypto before they are sent. The server stores ciphertext only and rejects plaintext message/file submissions.
+
+- Each device generates an ECDH P-256 identity key pair; the private key stays in that browser's IndexedDB and only the public key is uploaded.
+- Each room (including group rooms) has a random AES-GCM-256 room key. A member who has it wraps a copy for each other member using an ECDH-derived wrapping key; the server stores only wrapped copies. Room passwords remain an access-control check only and are not encryption keys.
+- Messages sent before E2EE was enabled are legacy plaintext: they are shown as-is and marked "not encrypted". New messages show a 🔒 marker and rooms show a 🔒 E2EE badge.
+
+### Limits (read this)
+
+- **No key backup.** Private/room keys are not backed up or synced. On a new device or after clearing site data, history stays locked until an existing room member who still has the key comes online and re-wraps it for the new device. If every member loses their keys, encrypted history is unrecoverable.
+- A member who joins while nobody with the room key is online cannot read or send until a key holder next opens the room.
+- There is no key rotation on member removal/leave and no forward secrecy: anyone who obtained the room key can decrypt that room's messages. Metadata (room membership, sender, timestamps, message/file sizes) is not encrypted.
+- Public keys are trusted on first use via the server; a malicious server could substitute public keys for future wraps. Verify fingerprints out of band for high-assurance use (not yet exposed in the UI).
