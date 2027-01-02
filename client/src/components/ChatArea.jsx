@@ -91,7 +91,7 @@ export default function ChatArea() {
 
   const handleSend = async (e) => {
     e.preventDefault();
-    if (pendingFile) { const caption = e.target.elements.message?.value?.trim() || ''; setUploading(true); setUploadError(''); try { const msg = await uploadFile(token, currentRoom._id, pendingFile, caption); addMessage(msg); setPendingFile(null); if (fileInputRef.current) fileInputRef.current.value=''; e.target.reset(); } catch (err) { setUploadError(err.message); } finally { setUploading(false); } return; }
+    if (pendingFile) { const caption = e.target.elements.message?.value?.trim() || ''; setUploading(true); setUploadError(''); try { const msg = await uploadFile(token, currentRoom.id || currentRoom._id, pendingFile, caption); addMessage(msg); setPendingFile(null); if (fileInputRef.current) fileInputRef.current.value=''; e.target.reset(); } catch (err) { setUploadError(err.message); } finally { setUploading(false); } return; }
     const form = e.target;
     const input = form.elements.message;
     const content = input.value.trim();
