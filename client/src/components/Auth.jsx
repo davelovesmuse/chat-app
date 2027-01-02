@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuthStore } from '../store';
-import { register, verifyOtp, resendOtp, login, forgotPassword, resetPassword } from '../api';
+import { register, verifyOtp, resendOtp, login, forgotPassword, resetPassword, googleLogin, fetchAuthConfig } from '../api';
 
 export default function Auth() {
   const [isLogin, setIsLogin] = useState(true);
@@ -19,7 +19,7 @@ export default function Auth() {
   const googleButtonRef = useRef(null);
   const [googleClientId, setGoogleClientId] = useState(import.meta.env.VITE_GOOGLE_CLIENT_ID || '');
   useEffect(() => { if (googleClientId) return; fetchAuthConfig().then((c) => { if (c.googleClientId) setGoogleClientId(c.googleClientId); }).catch(() => {}); }, [googleClientId]);
-  const handleGoogleCredential = async (response) => { setError(''); setNotice(''); setLoading(true); try { const res = await googleLogin(response.credential); setAuth(res.user, res.token, res.refreshToken); } catch (err) { setError(err.message || 'Could not sign in with Google'); } finally { setLoading(false); } };
+  const handleGoogleCredential = async (response) => { setError(''); setNotice(''); setLoading(true); try { const res = await googleLogin(response.credential); if (!res.ok) throw new Error(res.error || 'Could not sign in with Google'); setAuth(res.user, res.token, res.refreshToken); } catch (err) { setError(err.message || 'Could not sign in with Google'); } finally { setLoading(false); } };
   useEffect(() => {
     if (!googleClientId || otpStep || resetStep > 0) return undefined;
     let cancelled = false;
