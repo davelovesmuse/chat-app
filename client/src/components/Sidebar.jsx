@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useChatStore, useAuthStore } from '../store';
-import { fetchRooms, createRoom, joinRoom, leaveRoom } from '../api';
+import { fetchRooms, createRoom, joinRoom, leaveRoom, logoutApi } from '../api'; import { backupRoomKeys, restoreRoomKeys } from '../e2ee';
 
 export default function Sidebar({ isOpen, onCloseSidebar }) {
   const { rooms, currentRoom, setRooms, addRoom, setCurrentRoom } = useChatStore();
-  const { token, user, logout } = useAuthStore();
+  const { token, user, refreshToken, logout } = useAuthStore(); const [backupPass, setBackupPass] = useState(''); const [backupMsg, setBackupMsg] = useState(''); const handleLogout = async () => { try { await logoutApi(token, refreshToken); } catch {} logout(); }; const handleBackup = async () => { setBackupMsg(''); try { const n = await backupRoomKeys(token, user, backupPass); setBackupPass(''); setBackupMsg(`Encrypted backup saved for ${n} room key(s). Keep the passphrase safe.`); } catch (err) { setBackupMsg(err.message || 'Backup failed'); } }; const handleRestore = async () => { setBackupMsg(''); try { const n = await restoreRoomKeys(token, user, backupPass); setBackupPass(''); setBackupMsg(`Restored ${n} room key(s) on this device.`); } catch (err) { setBackupMsg(err.message || 'Restore failed'); } };
   const [search, setSearch] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [newRoomName, setNewRoomName] = useState('');
@@ -127,7 +127,7 @@ export default function Sidebar({ isOpen, onCloseSidebar }) {
         )}
         <div className="sidebar-user">
           <span>{user?.username}</span>
-          <button type="button" className="btn btn-secondary" onClick={logout}>Log out</button>
+          <div className="key-backup"><label className="form-label" htmlFor="backup-pass">🔒 E2EE key backup passphrase</label><input id="backup-pass" type="password" className="form-input" value={backupPass} onChange={(e) => setBackupPass(e.target.value)} autoComplete="off" placeholder="At least 8 characters" /><div><button type="button" className="btn btn-secondary" onClick={handleBackup}>Back up keys</button> <button type="button" className="btn btn-secondary" onClick={handleRestore}>Restore keys</button></div>{backupMsg && <p className="form-hint">{backupMsg}</p>}<p className="form-hint">Backup is encrypted on this device; the server never sees your passphrase or keys.</p></div> <button type="button" className="btn btn-secondary" onClick={handleLogout}>Log out</button>
         </div>
       </div>
     </aside>
