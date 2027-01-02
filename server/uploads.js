@@ -48,6 +48,7 @@ export function validateFile(file){
   return {ext, mimeType, kind, filename:sanitizeFilename(file.originalname, ext)};
 }
 function bucket(){ if(!mongoose.connection.db) throw new Error('Database not ready'); return new mongoose.mongo.GridFSBucket(mongoose.connection.db,{bucketName:'uploads'}); }
+export async function deleteGridFile(fileId){ if(!fileId) return; try{ await bucket().delete(new mongoose.Types.ObjectId(String(fileId))); }catch(e){ if(!/FileNotFound|not found/i.test(String(e?.message||e))) throw e; } }
 const limiter=(max)=>rateLimit({windowMs:15*60*1000,max,standardHeaders:true,legacyHeaders:false,message:{error:'Too many requests, please try again later.'}});
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:MAX_FILE_SIZE,files:1,fields:2,fieldSize:4096,parts:4},fileFilter:(req,file,cb)=>{ const ext=extOf(file.originalname); if(ext!=='bin'&&(!ALLOWED[ext]||BLOCKED.has(ext))) return cb(Object.assign(new Error('File type not allowed'),{status:415})); cb(null,true); }});
 

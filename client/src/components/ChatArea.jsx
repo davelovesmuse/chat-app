@@ -1,4 +1,4 @@
-import { uploadEncryptedFile } from '../api.js';
+import { uploadEncryptedFile, editMessage, deleteMessage } from '../api.js';
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { useChatStore, useAuthStore } from '../store';
@@ -59,6 +59,8 @@ export default function ChatArea() {
     if (!token || !user) return;
     const newSocket = io(SOCKET_URL, { auth: { token }, transports: ['websocket','polling'], upgrade: true });
     newSocket.on('connect', () => { setConnected(true); if (currentRoom) newSocket.emit('join-room', currentRoom._id); });
+    newSocket.on('message-edited', async (m) => { try { useChatStore.getState().updateMessage(await decryptMessage(token, user, String(m.room), m)); } catch { useChatStore.getState().updateMessage(m); } });
+    newSocket.on('message-deleted', ({ messageId }) => { useChatStore.getState().removeMessage(messageId); });
     newSocket.on('room-deleted', (payload) => { if (payload && payload.roomId) useChatStore.getState().removeRoom(payload.roomId); }); newSocket.on('disconnect', () => setConnected(false)); newSocket.on('user-left', (payload) => { try { const state = useChatStore.getState(); if (state?.setTyping) state.setTyping((state.typingUsers || []).filter((u) => String(u?.id || u?._id || u) !== String(payload?.userId || payload?.user?.id || payload?.user?._id || ''))); } catch { setTyping([]); } });
     newSocket.on('connect_error', (err) => { console.error('Socket connection error:', err.message); setConnected(false); });
     newSocket.on('room-messages', async (msgs) => { const roomId = currentRoom?._id; if (roomId) { try { setE2eeStatus((await syncRoomKey(token, user, roomId, true)).status); } catch { setE2eeStatus('waiting'); } setMessages(await Promise.all((msgs || []).map((m) => decryptMessage(token, user, roomId, m)))); } });
@@ -124,6 +126,8 @@ export default function ChatArea() {
     typingTimeoutRef.current = setTimeout(() => socket.emit('typing', false), 1000);
   };
 
+  const handleEditMessage = async (message, text) => { const encrypted = await encryptTextMessage(token, user, String(message.room || currentRoom._id), text); const updated = await editMessage(token, message._id, encrypted); useChatStore.getState().updateMessage({ ...updated, content: text, e2ee: true }); };
+  const handleUnsendMessage = async (message) => { await deleteMessage(token, message._id); useChatStore.getState().removeMessage(message._id); };
   const handleKeyDown = (e) => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); }
     if (e.key === 'Escape') setShowStickers(false);
@@ -144,7 +148,7 @@ export default function ChatArea() {
       </header>
 
       <div className="messages-area" role="log" aria-live="polite" aria-label="Messages">
-        {messages.map((msg) => <Message key={msg._id} message={msg} currentUserId={user.id} />)}
+        {messages.map((msg) => <Message key={msg._id} message={msg} currentUserId={user.id} onEdit={handleEditMessage} onUnsend={handleUnsendMessage} />)}
         <TypingIndicator typingUsers={typingUsers} />
         <div ref={messagesEndRef} />
       </div>

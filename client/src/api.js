@@ -55,3 +55,5 @@ export async function uploadEncryptedFile(token, roomId, cipherBlob, encrypted) 
 
 export const googleLogin = (credential) => post('/auth/google', { credential });
 export const fetchAuthConfig = () => request('/auth/config');
+export const editMessage = (token, messageId, encrypted) => request(`/messages/${encodeURIComponent(messageId)}`, { method: 'PATCH', headers: getHeaders(token), body: JSON.stringify({ encrypted }) });
+export const deleteMessage = (token, messageId) => request(`/messages/${encodeURIComponent(messageId)}`, { method: 'DELETE', headers: getHeaders(token) });

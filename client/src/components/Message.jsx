@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { fetchAttachmentBlob } from '../api.js';
 import { useAuthStore } from '../store.js';
 import { formatDistanceToNow } from 'date-fns'; import { decryptAttachment } from '../e2ee';
@@ -25,8 +25,19 @@ function isStickerMessage(message) {
   const content = message.content.trim();
   return [...content].length <= 3 && /\p{Extended_Pictographic}/u.test(content) && !/[\p{L}\p{N}]/u.test(content);
 }
-export default function Message({ message, currentUserId }) {
+export default function Message({ message, currentUserId, onEdit, onUnsend }) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const pressTimer = useRef(null);
   const isOwn = String(message.user?.id || message.sender?._id || message.sender || '') === String(currentUserId || '');
+  const canEdit = isOwn && !message.attachment?.fileId && !!message.createdAt && Date.now() - new Date(message.createdAt).getTime() <= 5 * 60 * 1000;
+  const startPress = () => { if (isOwn) pressTimer.current = setTimeout(() => setMenuOpen(true), 500); };
+  const cancelPress = () => { if (pressTimer.current) clearTimeout(pressTimer.current); };
+  const saveEdit = async () => { const text = draft.trim(); if (!text || busy) return; setBusy(true); setActionError(''); try { await onEdit?.(message, text); setEditing(false); setMenuOpen(false); } catch (e) { setActionError(e.message || 'Could not edit message'); } finally { setBusy(false); } };
+  const unsend = async () => { if (busy) return; setBusy(true); setActionError(''); try { await onUnsend?.(message); } catch (e) { setActionError(e.message || 'Could not unsend message'); setBusy(false); } };
   const isSystem = message.type === 'system';
   if (isSystem) return (<div className="message message-system" role="status" aria-live="polite"><div className="message-content">{message.content}</div></div>);
   const userColor = message.user?.color || '#58a6ff';
@@ -34,12 +45,16 @@ export default function Message({ message, currentUserId }) {
   const time = message.createdAt ? formatDistanceToNow(new Date(message.createdAt), { addSuffix: true }) : '';
   const sticker = isStickerMessage(message);
   return (
-    <div className={`message ${isOwn ? 'own' : ''} ${sticker ? 'sticker-message-row' : ''}`}>
+    <div className={`message ${isOwn ? 'own' : ''} ${sticker ? 'sticker-message-row' : ''}`} onContextMenu={(e) => { if (isOwn) { e.preventDefault(); setMenuOpen(true); } }} onTouchStart={startPress} onTouchEnd={cancelPress} onTouchMove={cancelPress} onMouseDown={startPress} onMouseUp={cancelPress} onMouseLeave={cancelPress}>
       {!isOwn && <div className="message-avatar" style={{ background: userColor }}>{username.slice(0, 1).toUpperCase()}</div>}
       <div className={`message-content ${sticker ? 'sticker-message' : ''}`}>
-        <div className="message-header">{!isOwn && <span className="message-username">{username}</span>}{message.e2ee ? <span className="e2ee-lock" title="End-to-end encrypted">🔒</span> : <span className="e2ee-legacy" title="Sent before E2EE was enabled">not encrypted</span>}<time className="message-time" dateTime={message.createdAt}>{time}</time></div>
+        <div className="message-header">{!isOwn && <span className="message-username">{username}</span>}{message.e2ee ? <span className="e2ee-lock" title="End-to-end encrypted">🔒</span> : <span className="e2ee-legacy" title="Sent before E2EE was enabled">not encrypted</span>}<time className="message-time" dateTime={message.createdAt}>{time}</time>{message.editedAt && <span className="message-edited">edited</span>}</div>
         <div className={`message-text ${sticker ? 'sticker-text' : ''}`}>{message.attachment?.fileId && <Attachment message={message} />}{message.content && <div>{message.content}</div>}</div>
       </div>
+      {isOwn && <button type="button" className="message-options-btn" aria-label="Message options" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>⋯</button>}
+      {isOwn && menuOpen && !editing && <div className="message-menu" role="menu">{canEdit && <button type="button" role="menuitem" onClick={() => { setDraft(message.content || ''); setEditing(true); }}>Edit</button>}<button type="button" role="menuitem" className="danger" disabled={busy} onClick={unsend}>Unsend</button><button type="button" role="menuitem" onClick={() => setMenuOpen(false)}>Cancel</button></div>}
+      {editing && <div className="message-edit-form"><textarea value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus rows={3} aria-label="Edit message" /><div className="message-edit-actions"><button type="button" disabled={busy || !draft.trim()} onClick={saveEdit}>Save</button><button type="button" disabled={busy} onClick={() => { setEditing(false); setMenuOpen(false); }}>Cancel</button></div></div>}
+      {actionError && <div className="message-action-error" role="alert">{actionError}</div>}
       {isOwn && <div className="message-avatar" style={{ background: userColor }}>{username.slice(0, 1).toUpperCase()}</div>}
     </div>
   );
