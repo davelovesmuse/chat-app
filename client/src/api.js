@@ -6,9 +6,9 @@ const getHeaders = (token) => ({
   'Content-Type': 'application/json',
   ...(token && { Authorization: `Bearer ${token}` })
 });
-async function request(path, options = {}) {
+async function request(path, options = {}, retried = false) { if (!retried && !path.startsWith('/auth/')) { try { const saved = JSON.parse(localStorage.getItem('chat-auth') || '{}'); const fresh = saved?.state?.token; if (fresh && options.headers?.Authorization) options = { ...options, headers: { ...options.headers, Authorization: `Bearer ${fresh}` } }; } catch {} }
   const res = await fetch(`${API_BASE}${path}`, options);
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => ({})); if (res.status === 401 && !retried && !path.startsWith('/auth/')) { try { const saved = JSON.parse(localStorage.getItem('chat-auth') || '{}'); const refreshToken = saved?.state?.refreshToken; if (refreshToken) { const rr = await fetch(`${API_BASE}/auth/refresh`, { method: 'POST', headers: getHeaders(), body: JSON.stringify({ refreshToken }) }); const rd = await rr.json().catch(() => ({})); if (rr.ok && rd.token) { saved.state = { ...saved.state, token: rd.token, refreshToken: rd.refreshToken, user: rd.user || saved.state.user }; localStorage.setItem('chat-auth', JSON.stringify(saved)); return request(path, { ...options, headers: { ...options.headers, Authorization: `Bearer ${rd.token}` } }, true); } } } catch {} }
   if (Array.isArray(data)) return data;
   return { ...data, ok: res.ok, status: res.status };
 }
@@ -17,7 +17,7 @@ const post = (path, body, token) => request(path, { method: 'POST', headers: get
 export const register = (username, email, password) => post('/auth/register', { username, email, password });
 export const verifyOtp = (email, otp) => post('/auth/verify-otp', { email, otp });
 export const resendOtp = (email) => post('/auth/resend-otp', { email });
-export const login = (username, password) => post('/auth/login', { username, password });
+export const login = (username, password) => post('/auth/login', { username, password }); export const forgotPassword = (email) => post('/auth/forgot-password', { email }); export const resetPassword = (email, code, password) => post('/auth/reset-password', { email, code, password }); export const logoutApi = (token, refreshToken) => post('/auth/logout', { refreshToken }, token); export const saveKeyBackup = (token, blob) => request('/users/me/key-backup', { method: 'PUT', headers: getHeaders(token), body: JSON.stringify({ blob }) }); export const fetchKeyBackup = (token) => request('/users/me/key-backup', { headers: getHeaders(token) });
 export const fetchRooms = (token) => request('/rooms', { headers: getHeaders(token) });
 export const createRoom = (token, name, description, password) => post('/rooms', { name, description, ...(password ? { password } : {}) }, token);
 export const joinRoom = (token, roomId, password) => post(`/rooms/${roomId}/join`, password ? { password } : {}, token);
@@ -43,12 +43,12 @@ export async function postWrappedKeys(token, roomId, keyId, wrappedKeys) {
   return res;
 }
 export const requestRoomKey = (token, roomId) => post(`/rooms/${roomId}/keys/request`, {}, token);
-export async function uploadEncryptedFile(token, roomId, cipherBlob, encrypted) {
+export async function uploadEncryptedFile(token, roomId, cipherBlob, encrypted) { const retried = true; const path = '/upload';
   const form = new FormData();
   form.append('file', cipherBlob, 'encrypted.bin');
   form.append('encrypted', JSON.stringify(encrypted));
   const res = await fetch(`${API_BASE}/rooms/${encodeURIComponent(roomId)}/messages/file`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
-  const data = await res.json().catch(() => ({}));
+  const data = await res.json().catch(() => ({})); if (res.status === 401 && !retried && !path.startsWith('/auth/')) { try { const saved = JSON.parse(localStorage.getItem('chat-auth') || '{}'); const refreshToken = saved?.state?.refreshToken; if (refreshToken) { const rr = await fetch(`${API_BASE}/auth/refresh`, { method: 'POST', headers: getHeaders(), body: JSON.stringify({ refreshToken }) }); const rd = await rr.json().catch(() => ({})); if (rr.ok && rd.token) { saved.state = { ...saved.state, token: rd.token, refreshToken: rd.refreshToken, user: rd.user || saved.state.user }; localStorage.setItem('chat-auth', JSON.stringify(saved)); return request(path, { ...options, headers: { ...options.headers, Authorization: `Bearer ${rd.token}` } }, true); } } } catch {} }
   if (!res.ok) throw new Error(data.error || 'Upload failed');
   return data;
 }
