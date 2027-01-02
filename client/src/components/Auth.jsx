@@ -1,10 +1,10 @@
 import { useState } from 'react';
 import { useAuthStore } from '../store';
-import { register, verifyOtp, resendOtp, login } from '../api';
+import { register, verifyOtp, resendOtp, login, forgotPassword, resetPassword } from '../api';
 
 export default function Auth() {
   const [isLogin, setIsLogin] = useState(true);
-  const [otpStep, setOtpStep] = useState(false);
+  const [otpStep, setOtpStep] = useState(false); const [resetStep, setResetStep] = useState(0);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -14,19 +14,19 @@ export default function Auth() {
   const [loading, setLoading] = useState(false);
   const setAuth = useAuthStore((s) => s.setAuth);
 
-  const switchMode = () => { setIsLogin(!isLogin); setOtpStep(false); setError(''); setNotice(''); };
+  const switchMode = () => { setIsLogin(!isLogin); setOtpStep(false); setResetStep(0); setError(''); setNotice(''); };
 
   const handleSubmit = async (e) => {
     e.preventDefault(); setError(''); setNotice(''); setLoading(true);
     try {
-      if (otpStep) {
+      if (resetStep === 1) { const res = await forgotPassword(email.trim()); setNotice(res.message || 'If an account exists for that email, a reset code has been sent.'); setResetStep(2); setOtp(''); setPassword(''); } else if (resetStep === 2) { const res = await resetPassword(email.trim(), otp.trim(), password); if (!res.ok) throw new Error(res.error || 'Reset failed'); setResetStep(0); setIsLogin(true); setNotice('Password updated. Sign in with your new password.'); } else if (otpStep) {
         const res = await verifyOtp(email.trim(), otp.trim());
         if (!res.ok) throw new Error(res.error || 'Verification failed');
-        setAuth(res.user, res.token);
+        setAuth(res.user, res.token, res.refreshToken);
       } else if (isLogin) {
         const res = await login(username.trim(), password);
         if (!res.ok) throw new Error(res.error || 'Login failed');
-        setAuth(res.user, res.token);
+        setAuth(res.user, res.token, res.refreshToken);
       } else {
         const res = await register(username.trim(), email.trim(), password);
         if (!res.ok) throw new Error(res.error || 'Registration failed');
@@ -50,15 +50,15 @@ export default function Auth() {
   return (
     <div className="auth-container">
       <div className="auth-card" role="main">
-        <h1>{otpStep ? 'Check your email' : isLogin ? 'Welcome Back' : 'Create Account'}</h1>
+        <h1>{resetStep > 0 ? 'Reset password' : otpStep ? 'Check your email' : isLogin ? 'Welcome Back' : 'Create Account'}</h1>
         <p>{otpStep ? 'Enter the verification code to finish creating your account' : isLogin ? 'Sign in to continue chatting' : 'Join the conversation'}</p>
         <form className="auth-form" onSubmit={handleSubmit}>
           {error && <div className="auth-error" role="alert">{error}</div>}
           {notice && <div className="auth-notice" role="status">{notice}</div>}
-          {otpStep ? (
+          {(otpStep || resetStep > 0) ? (
             <div>
-              <label htmlFor="otp" className="form-label">Verification code</label>
-              <input id="otp" type="text" inputMode="numeric" pattern="[0-9]{6}" maxLength="6" className="form-input otp-input" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))} required autoComplete="one-time-code" autoFocus disabled={loading} placeholder="123456" />
+              {resetStep > 0 && (<><label className="form-label">Email</label><input type="email" className="form-input" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" /></>)} {resetStep === 2 && (<><label className="form-label">New password</label><input type="password" className="form-input" value={password} onChange={(e) => setPassword(e.target.value)} required autoComplete="new-password" /></>)} <label htmlFor="otp" className="form-label" style={{display: resetStep === 1 ? 'none' : 'block'}}>{resetStep === 2 ? 'Reset code' : 'Verification code'}</label>
+              <input style={{display: resetStep === 1 ? 'none' : 'block'}} id="otp" type="text" inputMode="numeric" pattern="[0-9]{6}" maxLength="6" className="form-input otp-input" value={otp} onChange={(e) => setOtp(e.target.value.replace(/\D/g, ''))} required autoComplete="one-time-code" autoFocus disabled={loading} placeholder="123456" />
             </div>
           ) : (
             <>
@@ -80,16 +80,15 @@ export default function Auth() {
             </>
           )}
           <button type="submit" className="auth-btn" disabled={loading}>
-            {loading ? 'Please wait…' : otpStep ? 'Verify & Create Account' : isLogin ? 'Sign In' : 'Send Verification Code'}
+            {loading ? 'Please wait…' : resetStep === 1 ? 'Send Reset Code' : resetStep === 2 ? 'Update Password' : otpStep ? 'Verify & Create Account' : isLogin ? 'Sign In' : 'Send Verification Code'}
           </button>
         </form>
-        {otpStep && (
-          <p className="auth-switch">
-            Did not get it? <button type="button" onClick={handleResend} disabled={loading}>Resend code</button>
+        {otpStep && (<>
+          {isLogin && resetStep === 0 && !otpStep && <p className="auth-switch"><button type="button" onClick={() => { setResetStep(1); setOtp('000000'); setError(''); setNotice('Enter your account email to receive a reset code.'); }}>Forgot password?</button></p>} {resetStep > 0 && <p className="auth-switch"><button type="button" onClick={() => { setResetStep(0); setOtp(''); setError(''); setNotice(''); }}>Back to sign in</button></p>} <p className="auth-switch">
+            <p className="auth-switch">Did not get it? <button type="button" onClick={handleResend} disabled={loading}>Resend code</button>
             {' · '}<button type="button" onClick={() => setOtpStep(false)} disabled={loading}>Change details</button>
-          </p>
-        )}
-        <p className="auth-switch">
+          </p></>)}
+        {isLogin && resetStep === 0 && !otpStep && <p className="auth-switch"><button type="button" onClick={() => { setResetStep(1); setOtp('000000'); setError(''); setNotice('Enter your account email to receive a reset code.'); }}>Forgot password?</button></p>} {resetStep > 0 && <p className="auth-switch"><button type="button" onClick={() => { setResetStep(0); setOtp(''); setError(''); setNotice(''); }}>Back to sign in</button></p>} <p className="auth-switch">
           {isLogin ? "Don't have an account? " : 'Already have an account? '}
           <button type="button" onClick={switchMode}>{isLogin ? 'Sign Up' : 'Sign In'}</button>
         </p>
