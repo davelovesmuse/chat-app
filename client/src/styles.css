@@ -292,3 +292,6 @@ input,textarea{color-scheme:dark}
 .pending-file{bottom:152px}
 }
 @media(max-width:820px){.auth-container .app-footer{bottom:0;z-index:60}}
+
+.app-footer{background:var(--bg-secondary);color:var(--fg-muted);border-top-color:var(--border)}
+@media(max-width:820px){.app-footer-auth{bottom:0!important;z-index:60}.messages,.messages-list{padding-bottom:128px!important}}
