@@ -135,7 +135,7 @@ Any SMTP provider works with the same five variables (use port 465 for implicit 
 Rooms may have an optional password (bcrypt-hashed). Joining a protected room requires it via `POST /api/rooms/:id/join`; message history and socket join/send are restricted to room members.
 
 ## File & photo sharing
-Rooms support photo/file attachments (max 10 MB) via the 📎 button. Files are stored in MongoDB GridFS (no paid storage), validated by extension allowlist + magic bytes (executables/scripts/HTML/SVG and double extensions blocked), filenames sanitised, uploads rate-limited, and downloads require authentication plus room membership. Images preview inline; every attachment can be downloaded. The mobile UI uses a dark Instagram-style layout with a bottom navigation bar, full-width chat and a fixed composer; desktop keeps the sidebar.
+Rooms support photo/file attachments with no application size limit (chunked E2EE upload/download; practical limits are browser, network, Render disk and MongoDB storage) via the 📎 button. Files are stored in MongoDB GridFS (no paid storage), validated by extension allowlist + magic bytes (executables/scripts/HTML/SVG and double extensions blocked), filenames sanitised, uploads rate-limited, and downloads require authentication plus room membership. Images preview inline; every attachment can be downloaded. The mobile UI uses a dark Instagram-style layout with a bottom navigation bar, full-width chat and a fixed composer; desktop keeps the sidebar.
 
 
 ## End-to-end encryption (E2EE)
