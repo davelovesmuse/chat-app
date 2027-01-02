@@ -1,8 +1,8 @@
-import multer from 'multer';
+import multer from 'multer';import fs from 'node:fs';import os from 'node:os';
 import mongoose from 'mongoose';
 import rateLimit from 'express-rate-limit';
 
-export const MAX_FILE_SIZE = 10 * 1024 * 1024;
+// No application file-size limit: uploads stream to a temp file, then to GridFS.
 const BLOCKED = new Set('exe dll bat cmd com scr msi ps1 vbs vbe js mjs cjs jar class apk dmg iso img bin run deb rpm sh bash zsh php phtml asp aspx jsp cgi pl py rb html htm xhtml svg xml xsl swf hta lnk reg inf msc cpl gadget ins jse ws wsf wsc sct'.split(' '));
 const ALLOWED = {
   png:['image/png','image'], jpg:['image/jpeg','image'], jpeg:['image/jpeg','image'], gif:['image/gif','image'], webp:['image/webp','image'],
@@ -22,8 +22,8 @@ function extOf(name){ const m=String(name||'').toLowerCase().match(/\.([a-z0-9]+
 function starts(buf, bytes, off=0){ return bytes.every((b,i)=>buf[off+i]===b); }
 function ascii(buf, s, off=0){ return buf.subarray(off, off+s.length).toString('latin1')===s; }
 export function validateFile(file){
-  if(!file || !file.buffer?.length) return {error:'No file uploaded'};
-  if(file.size > MAX_FILE_SIZE) return {error:'File is larger than 10 MB'};
+  if(!file || !(file.buffer?.length || file.head?.length || file.size)) return {error:'No file uploaded'};
+  
   const parts = String(file.originalname||'').toLowerCase().split('.').slice(1);
   if(parts.some(p=>BLOCKED.has(p))) return {error:'That file type is blocked for security'};
   const ext = extOf(file.originalname); const spec = ALLOWED[ext];
@@ -31,7 +31,7 @@ export function validateFile(file){
   const [mimeType, kind] = spec;
   const declared = MIME_ALIASES[file.mimetype] || file.mimetype;
   if(declared && declared !== 'application/octet-stream' && declared !== mimeType && !(ext==='md'&&declared==='text/plain') && !(ext==='csv'&&declared==='application/vnd.ms-excel')) return {error:'File type does not match its extension'};
-  const b=file.buffer; let ok=false;
+  const b=file.buffer || file.head; if(!b?.length) return {error:'No file uploaded'}; let ok=false;
   if(ext==='png') ok=starts(b,[0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a]);
   else if(ext==='jpg'||ext==='jpeg') ok=starts(b,[0xff,0xd8,0xff]);
   else if(ext==='gif') ok=ascii(b,'GIF87a')||ascii(b,'GIF89a');
@@ -50,13 +50,13 @@ export function validateFile(file){
 function bucket(){ if(!mongoose.connection.db) throw new Error('Database not ready'); return new mongoose.mongo.GridFSBucket(mongoose.connection.db,{bucketName:'uploads'}); }
 export async function deleteGridFile(fileId){ if(!fileId) return; try{ await bucket().delete(new mongoose.Types.ObjectId(String(fileId))); }catch(e){ if(!/FileNotFound|not found/i.test(String(e?.message||e))) throw e; } }
 const limiter=(max)=>rateLimit({windowMs:15*60*1000,max,standardHeaders:true,legacyHeaders:false,message:{error:'Too many requests, please try again later.'}});
-const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:MAX_FILE_SIZE,files:1,fields:2,fieldSize:4096,parts:4},fileFilter:(req,file,cb)=>{ const ext=extOf(file.originalname); if(ext!=='bin'&&(!ALLOWED[ext]||BLOCKED.has(ext))) return cb(Object.assign(new Error('File type not allowed'),{status:415})); cb(null,true); }});
+const upload=multer({storage:multer.diskStorage({destination:(req,file,cb)=>cb(null,os.tmpdir()),filename:(req,file,cb)=>cb(null,`chat-upload-${Date.now()}-${Math.random().toString(36).slice(2)}`)}),limits:{files:1,fields:2,fieldSize:4096,parts:4},fileFilter:(req,file,cb)=>{ const ext=extOf(file.originalname); if(ext!=='bin'&&(!ALLOWED[ext]||BLOCKED.has(ext))) return cb(Object.assign(new Error('File type not allowed'),{status:415})); cb(null,true); }});
 
 export function registerUploadRoutes(app,{auth,Room,Message,isMember,cleanText,validEncrypted,emitToRoom}){ const cleanupOrphans=async()=>{ try{ if(!mongoose.connection.db) return; const referenced=new Set((await Message.distinct('attachment.fileId')).map(String)); const cutoff=new Date(Date.now()-3600*1000); const files=await bucket().find({uploadDate:{$lt:cutoff}}).toArray(); let removed=0; for(const f of files){ if(!referenced.has(String(f._id))){ await bucket().delete(f._id); removed+=1; } } if(removed) console.warn(JSON.stringify({ts:new Date().toISOString(),event:'gridfs_orphans_removed',removed})); }catch(e){ console.error('gridfs cleanup',e); } }; setTimeout(cleanupOrphans,60000).unref?.(); setInterval(cleanupOrphans,6*3600*1000).unref?.();
   app.post('/api/rooms/:roomId/messages/file',auth,limiter(30),(req,res)=>{
     upload.single('file')(req,res,async(err)=>{
-      if(err){ const status=err.code==='LIMIT_FILE_SIZE'?413:(err.status||400); return res.status(status).json({error:err.code==='LIMIT_FILE_SIZE'?'File is larger than 10 MB':err.message}); }
-      let fileId;
+      if(err){ if(req.file?.path) fs.promises.unlink(req.file.path).catch(()=>{}); return res.status(err.status||400).json({error:err.message}); }
+      res.on('close',()=>{ if(req.file?.path) fs.promises.unlink(req.file.path).catch(()=>{}); }); let fileId;
       try{
         const {roomId}=req.params;
         if(!mongoose.isValidObjectId(roomId)) return res.status(400).json({error:'Invalid room'});
@@ -65,7 +65,7 @@ export function registerUploadRoutes(app,{auth,Room,Message,isMember,cleanText,v
         if(!isMember(room,req.user.id)) return res.status(403).json({error:'Join this room first',code:'ROOM_PASSWORD_REQUIRED',roomId});
         let encrypted; try{ encrypted=JSON.parse(req.body?.encrypted||'null'); }catch{ encrypted=null; } if(req.body?.content || !validEncrypted(encrypted) || encrypted.keyId!==room.e2eeKeyId) return res.status(400).json({error:'Files must be end-to-end encrypted'});
         const caption='';
-        fileId=await new Promise((resolve,reject)=>{ const s=bucket().openUploadStream('encrypted.bin',{contentType:'application/octet-stream',metadata:{room:roomId,uploader:String(req.user.id),encrypted:true}}); s.on('error',reject); s.on('finish',()=>resolve(s.id)); s.end(req.file.buffer); });
+        fileId=await new Promise((resolve,reject)=>{ const s=bucket().openUploadStream('encrypted.bin',{contentType:'application/octet-stream',metadata:{room:roomId,uploader:String(req.user.id),encrypted:true}}); s.on('error',reject); s.on('finish',()=>resolve(s.id)); const rs=fs.createReadStream(req.file.path); rs.on('error',reject); rs.pipe(s); });
         const msg=await Message.create({room:roomId,sender:req.user.id,senderName:req.user.username,content:caption,encrypted:{v:1,alg:'AES-GCM',keyId:encrypted.keyId,iv:encrypted.iv,ciphertext:encrypted.ciphertext},attachment:{fileId,filename:'encrypted.bin',mimeType:'application/octet-stream',size:req.file.size,kind:'file'}});
         const populated=await msg.populate('sender','username');
         emitToRoom(roomId,populated);
