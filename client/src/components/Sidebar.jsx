@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
 import { useChatStore, useAuthStore } from '../store';
-import { fetchRooms, createRoom, joinRoom, leaveRoom, logoutApi } from '../api'; import { backupRoomKeys, restoreRoomKeys } from '../e2ee';
+import { fetchRooms, createRoom, joinRoom, leaveRoom, deleteRoom, logoutApi } from '../api'; import { backupRoomKeys, restoreRoomKeys } from '../e2ee';
 
 export default function Sidebar({ isOpen, onCloseSidebar }) {
-  const { rooms, currentRoom, setRooms, addRoom, setCurrentRoom } = useChatStore();
+  const { rooms, currentRoom, setRooms, addRoom, setCurrentRoom, removeRoom } = useChatStore();
   const { token, user, refreshToken, logout } = useAuthStore(); const [backupPass, setBackupPass] = useState(''); const [backupMsg, setBackupMsg] = useState(''); const handleLogout = async () => { try { await logoutApi(token, refreshToken); } catch {} logout(); }; const handleBackup = async () => { setBackupMsg(''); try { const n = await backupRoomKeys(token, user, backupPass); setBackupPass(''); setBackupMsg(`Encrypted backup saved for ${n} room key(s). Keep the passphrase safe.`); } catch (err) { setBackupMsg(err.message || 'Backup failed'); } }; const handleRestore = async () => { setBackupMsg(''); try { const n = await restoreRoomKeys(token, user, backupPass); setBackupPass(''); setBackupMsg(`Restored ${n} room key(s) on this device.`); } catch (err) { setBackupMsg(err.message || 'Restore failed'); } };
   const [search, setSearch] = useState('');  const [showBackup, setShowBackup] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -14,7 +14,7 @@ export default function Sidebar({ isOpen, onCloseSidebar }) {
   const [joinTarget, setJoinTarget] = useState(null);
   const [joinPassword, setJoinPassword] = useState('');
   const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(false); const [deleteTarget, setDeleteTarget] = useState(null); const [deleteConfirm, setDeleteConfirm] = useState(''); const [deleting, setDeleting] = useState(false); const [deleteError, setDeleteError] = useState('');
 
   const loadRooms = async () => {
     const data = await fetchRooms(token);
@@ -53,7 +53,7 @@ export default function Sidebar({ isOpen, onCloseSidebar }) {
     } else setError(res.error || 'Could not leave room');
   };
 
-  const handleCreateRoom = async (e) => {
+  const handleDeleteRoom = async (e) => { e.preventDefault(); if (!deleteTarget || deleteConfirm !== deleteTarget.name) return; setDeleting(true); setDeleteError(''); const res = await deleteRoom(token, deleteTarget._id, deleteConfirm); setDeleting(false); if (res.ok) { removeRoom(deleteTarget._id); setDeleteTarget(null); setDeleteConfirm(''); } else setDeleteError(res.error || 'Could not delete room'); }; const handleCreateRoom = async (e) => {
     e.preventDefault(); setError('');
     if (!newRoomName.trim()) return;
     setCreating(true);
@@ -84,7 +84,7 @@ export default function Sidebar({ isOpen, onCloseSidebar }) {
         <input type="search" placeholder="Search rooms..." className="form-input" aria-label="Search rooms" value={search} onChange={(e) => setSearch(e.target.value)} />
       </div>
       {error && <div className="sidebar-error" role="alert">{error}</div>}
-      {joinTarget && (
+      {deleteTarget && (<div className="modal-overlay"><div className="modal" role="dialog" aria-modal="true" aria-label="Delete room"><div className="modal-header"><h3>Delete room?</h3><button type="button" className="modal-close" onClick={() => setDeleteTarget(null)} aria-label="Close">×</button></div><form onSubmit={handleDeleteRoom}><div className="modal-body"><p>This permanently deletes <strong>{deleteTarget.name}</strong>, all its messages and files for everyone. This cannot be undone.</p><div className="form-group"><label>Type the room name to confirm</label><input value={deleteConfirm} onChange={(e) => setDeleteConfirm(e.target.value)} placeholder={deleteTarget.name} autoFocus /></div>{deleteError && <p className="error" role="alert">{deleteError}</p>}</div><div className="modal-footer"><button type="button" className="btn btn-secondary" onClick={() => setDeleteTarget(null)} disabled={deleting}>Cancel</button><button type="submit" className="btn btn-danger" disabled={deleting || deleteConfirm !== deleteTarget.name}>{deleting ? 'Deleting…' : 'Delete room permanently'}</button></div></form></div></div>)} {joinTarget && (
         <form className="join-room-form" onSubmit={handleJoin}>
           <p>🔒 <strong>{joinTarget.name}</strong> is password-protected.</p>
           <label htmlFor="room-password" className="form-label">Room password</label>
@@ -107,7 +107,7 @@ export default function Sidebar({ isOpen, onCloseSidebar }) {
                 {room.description && <span className="room-desc">{room.description}</span>}
               </span>
             </button>
-            {room.isMember && <button type="button" className="room-leave" onClick={() => handleLeave(room)} disabled={busy} aria-label={`Leave ${room.name}`}>Leave</button>}
+            {room.isOwner && <button type="button" className="room-delete" onClick={(e) => { e.stopPropagation(); setDeleteTarget(room); setDeleteConfirm(''); setDeleteError(''); }} aria-label={'Delete ' + room.name}>Delete</button>} {room.isMember && <button type="button" className="room-leave" onClick={() => handleLeave(room)} disabled={busy} aria-label={`Leave ${room.name}`}>Leave</button>}
           </div>
         ))}
       </div>
