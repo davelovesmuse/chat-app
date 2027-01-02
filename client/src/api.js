@@ -25,11 +25,11 @@ export const leaveRoom = (token, roomId) => post(`/rooms/${roomId}/leave`, {}, t
 export const fetchMessages = (token, roomId) => request(`/messages/${roomId}`, { headers: getHeaders(token) });
 export async function uploadFile(token, roomId, file, content='') {
   const form = new FormData(); form.append('file', file); if (content) form.append('content', content);
-  const res = await fetch(`${API_BASE}/api/rooms/${encodeURIComponent(roomId)}/messages/file`, { method:'POST', headers:{ Authorization:`Bearer ${token}` }, body:form });
+  const res = await fetch(`${API_BASE}/rooms/${encodeURIComponent(roomId)}/messages/file`, { method:'POST', headers:{ Authorization:`Bearer ${token}` }, body:form });
   const data = await res.json().catch(()=>({})); if (!res.ok) throw new Error(data.error || 'Upload failed'); return data;
 }
 export async function fetchAttachmentBlob(token, fileId, download=false) {
-  const res = await fetch(`${API_BASE}/api/files/${encodeURIComponent(fileId)}${download?'?download=1':''}`, { headers:{ Authorization:`Bearer ${token}` } });
+  const res = await fetch(`${API_BASE}/files/${encodeURIComponent(fileId)}${download?'?download=1':''}`, { headers:{ Authorization:`Bearer ${token}` } });
   if (!res.ok) { const d=await res.json().catch(()=>({})); throw new Error(d.error||'Could not load file'); }
   return res.blob();
 }
