@@ -33,3 +33,22 @@ export async function fetchAttachmentBlob(token, fileId, download=false) {
   if (!res.ok) { const d=await res.json().catch(()=>({})); throw new Error(d.error||'Could not load file'); }
   return res.blob();
 }
+
+// --- E2EE key distribution (public keys + wrapped room keys only) ---
+export const uploadPublicKey = (token, publicKey) => request('/users/me/public-key', { method: 'PUT', headers: getHeaders(token), body: JSON.stringify({ publicKey }) });
+export const fetchRoomKeys = (token, roomId) => request(`/rooms/${roomId}/keys`, { headers: getHeaders(token) });
+export async function postWrappedKeys(token, roomId, keyId, wrappedKeys) {
+  const res = await post(`/rooms/${roomId}/keys`, { keyId, wrappedKeys }, token);
+  if (!res.ok) throw new Error(res.error || 'Could not share room key');
+  return res;
+}
+export const requestRoomKey = (token, roomId) => post(`/rooms/${roomId}/keys/request`, {}, token);
+export async function uploadEncryptedFile(token, roomId, cipherBlob, encrypted) {
+  const form = new FormData();
+  form.append('file', cipherBlob, 'encrypted.bin');
+  form.append('encrypted', JSON.stringify(encrypted));
+  const res = await fetch(`${API_BASE}/rooms/${encodeURIComponent(roomId)}/messages/file`, { method: 'POST', headers: { Authorization: `Bearer ${token}` }, body: form });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'Upload failed');
+  return data;
+}
