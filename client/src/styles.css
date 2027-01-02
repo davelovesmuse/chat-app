@@ -376,3 +376,11 @@ input,textarea,select{background:#17102a;border:1px solid var(--border);color:va
 .auth-card input,.sidebar-search input{background:#17102a!important;border-color:var(--border)!important;color:var(--fg)!important}
 .auth-card input:focus,.sidebar-search input:focus{border-color:var(--seal)!important;box-shadow:0 0 0 3px rgba(200,241,105,.22)!important}
 .room-item:hover{background:#241a3d!important}
+
+/* Auth poster lines + real bubble class */
+.auth-container::before{content:"Say it\A sealed.\A No feed.\A No audience.";font-style:italic}
+.auth-container::after{content:"E2EE \00b7 KEYS STAY IN THE ROOM";position:fixed;left:1.25rem;bottom:calc(var(--footer-h,30px) + 10px);font-family:var(--font-mono);font-size:.68rem;letter-spacing:.14em;color:var(--seal)}
+.message-bubble{background:#241a3d!important;color:var(--fg)!important;border:1px solid var(--border);border-radius:20px 20px 20px 6px!important;line-height:1.5}
+.message.own .message-bubble,.own .message-bubble{background:var(--seal)!important;color:var(--ink)!important;border-color:transparent;border-radius:20px 20px 6px 20px!important;font-weight:500}
+.message-bubble.sticker-message{background:transparent!important;border:0}
+@media(max-width:820px){.auth-container::after{position:static;order:3}.message-bubble{max-width:84vw}}
