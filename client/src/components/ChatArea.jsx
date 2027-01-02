@@ -2,7 +2,7 @@ import { uploadEncryptedFile, editMessage, deleteMessage } from '../api.js';
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { useChatStore, useAuthStore } from '../store';
-import Message from './Message';
+import Message from './Message'; import KlipyStickerPicker from './KlipyStickerPicker.jsx';
 import TypingIndicator from './TypingIndicator'; import { syncRoomKey, encryptTextMessage, encryptFileMessage, decryptMessage } from '../e2ee';
 
 // Built-in Unicode sticker pack. TikTok publishes no official public
@@ -157,7 +157,7 @@ function StickerPicker({ tab, setTab, recent, onSticker, onEmoji, onClose }) {
       {uploadError && <div className="upload-error" role="alert">{uploadError}</div>}
 
       <form className="message-input-area" onSubmit={handleSend}>
-        {showStickers && <StickerPicker tab={pickerTab} setTab={setPickerTab} recent={recent} onSticker={sendSticker} onEmoji={insertEmoji} onClose={() => setShowStickers(false)} />}
+        {showStickers && <KlipyStickerPicker onPick={sendSticker} builtIn={<StickerPicker tab={pickerTab} setTab={setPickerTab} recent={recent} onSticker={sendSticker} onEmoji={insertEmoji} onClose={() => setShowStickers(false)} />} />}
         <div className="message-form">
           <div className="message-input-wrapper composer-pill">
             <input ref={fileInputRef} type="file" className="file-input-hidden" aria-label="Attach a photo or file" accept="image/png,image/jpeg,image/gif,image/webp,.pdf,.txt,.md,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.mp3,.wav,.mp4,.webm" onChange={(e)=>{ const f=e.target.files?.[0]; setUploadError(''); if(!f){setPendingFile(null);return;} validateFileSelection(f).then(fileError=>{ if(fileError){setUploadError(fileError); e.target.value=''; return;} setPendingFile(f); }); }} />
