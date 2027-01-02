@@ -4,9 +4,9 @@
 // - Each room has a random AES-GCM-256 key. It is wrapped separately for
 //   every member (ECDH-derived wrapping key) and only wrapped copies are
 //   stored on the server, so the server only ever sees ciphertext.
-// - There is no key backup: a new device needs an existing member who is
-//   online to re-wrap the room key for its new identity key.
-import { uploadPublicKey, fetchRoomKeys, postWrappedKeys, requestRoomKey } from './api';
+// - Optional passphrase-encrypted backup of room keys (server stores only
+//   the encrypted blob); otherwise a new device needs an online member.
+import { uploadPublicKey, fetchRoomKeys, postWrappedKeys, requestRoomKey, saveKeyBackup, fetchKeyBackup } from './api';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -49,7 +49,7 @@ async function idbSet(key, value) {
   });
 }
 
-export async function ensureIdentity(token, user) {
+async function deriveBackupKey(passphrase, salt) { const base = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']); return crypto.subtle.deriveKey({ name: 'PBKDF2', salt, iterations: 210000, hash: 'SHA-256' }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); } export async function backupRoomKeys(token, user, passphrase) { if (!passphrase || passphrase.length < 8) throw new Error('Use a backup passphrase of at least 8 characters.'); const userId = idOf(user); const db = await idb(); const entries = await new Promise((resolve, reject) => { const store = db.transaction('keys').objectStore('keys'); const keysReq = store.getAllKeys(); const valsReq = store.getAll(); keysReq.onerror = () => reject(keysReq.error); valsReq.onerror = () => reject(valsReq.error); valsReq.onsuccess = () => resolve(keysReq.result.map((k, i) => [String(k), valsReq.result[i]])); }); const rooms = []; for (const [name, value] of entries) { if (!name.startsWith(`room:${userId}:`) || !value?.key) continue; const raw = await crypto.subtle.exportKey('raw', value.key); rooms.push({ roomId: name.slice(`room:${userId}:`.length), keyId: value.keyId, raw: b64(raw) }); } if (!rooms.length) throw new Error('No room keys on this device yet. Open an encrypted room first.'); const salt = crypto.getRandomValues(new Uint8Array(16)); const iv = crypto.getRandomValues(new Uint8Array(12)); const key = await deriveBackupKey(passphrase, salt); const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(JSON.stringify({ v: 1, rooms }))); await saveKeyBackup(token, { v: 1, salt: b64(salt), iv: b64(iv), ciphertext: b64(ciphertext) }); return rooms.length; } export async function restoreRoomKeys(token, user, passphrase) { if (!passphrase) throw new Error('Enter your backup passphrase.'); const res = await fetchKeyBackup(token); const blob = res?.blob || res?.backup || res; if (!blob?.ciphertext) throw new Error('No key backup found for this account.'); const key = await deriveBackupKey(passphrase, unb64(blob.salt)); let payload; try { payload = JSON.parse(dec.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(blob.iv) }, key, unb64(blob.ciphertext)))); } catch { throw new Error('Could not decrypt backup. Check the passphrase.'); } const userId = idOf(user); let count = 0; for (const room of payload.rooms || []) { const roomKey = await crypto.subtle.importKey('raw', unb64(room.raw), { name: 'AES-GCM', length: 256 }, true, ['encrypt', 'decrypt']); await idbSet(`room:${userId}:${room.roomId}`, { key: roomKey, keyId: room.keyId }); roomCache.set(`${userId}:${room.roomId}`, { key: roomKey, keyId: room.keyId }); count += 1; } return count; } export async function ensureIdentity(token, user) {
   const userId = idOf(user);
   if (!identityCache.has(userId)) {
     identityCache.set(userId, (async () => {
