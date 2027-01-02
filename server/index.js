@@ -22,7 +22,7 @@ app.set('trust proxy', 1);
 app.disable('x-powered-by');
 const allowedOrigins = new Set((process.env.CLIENT_URL || 'http://localhost:5173').split(',').map(s => s.trim()).filter(Boolean));
 if (!isProd) { allowedOrigins.add('http://localhost:5173'); allowedOrigins.add('http://localhost:3000'); }
-const corsOptions = { origin(origin, cb) { if (!origin || allowedOrigins.has(origin)) return cb(null, true); return cb(new Error('Origin not allowed by CORS')); }, methods: ['GET', 'POST', 'PUT', 'DELETE'], credentials: false };
+const corsOptions = { origin(origin, cb) { if (!origin || allowedOrigins.has(origin)) return cb(null, true); return cb(new Error('Origin not allowed by CORS')); }, methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'], credentials: false };
 const io = new Server(httpServer, { cors: corsOptions, maxHttpBufferSize: 16 * 1024 });
 app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'","'unsafe-inline'",'https://fonts.googleapis.com'],fontSrc:["'self'",'https://fonts.gstatic.com','data:'],imgSrc:["'self'",'data:','blob:'],mediaSrc:["'self'",'blob:'],connectSrc:["'self'",'https://chat-frontend-t5gp.onrender.com','http://localhost:3002','http://localhost:5173'],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"],frameAncestors:["'none'"]}},crossOriginResourcePolicy:{policy:'cross-origin'},referrerPolicy:{policy:'no-referrer'}}));
 app.use(cors(corsOptions));
