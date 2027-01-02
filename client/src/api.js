@@ -22,7 +22,7 @@ export const fetchRooms = (token) => request('/rooms', { headers: getHeaders(tok
 export const createRoom = (token, name, description, password) => post('/rooms', { name, description, ...(password ? { password } : {}) }, token);
 export const joinRoom = (token, roomId, password) => post(`/rooms/${roomId}/join`, password ? { password } : {}, token);
 export const leaveRoom = (token, roomId) => post(`/rooms/${roomId}/leave`, {}, token);
-export const fetchMessages = (token, roomId) => request(`/messages/${roomId}`, { headers: getHeaders(token) });
+export const deleteRoom = (token, roomId, confirmName) => request(`/rooms/${roomId}`, { method: 'DELETE', headers: getHeaders(token), body: JSON.stringify({ confirmName }) }); export const fetchMessages = (token, roomId) => request(`/messages/${roomId}`, { headers: getHeaders(token) });
 export async function uploadFile(token, roomId, file, content='') {
   const form = new FormData(); form.append('file', file); if (content) form.append('content', content);
   const res = await fetch(`${API_BASE}/rooms/${encodeURIComponent(roomId)}/messages/file`, { method:'POST', headers:{ Authorization:`Bearer ${token}` }, body:form });
