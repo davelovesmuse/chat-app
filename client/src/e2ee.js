@@ -168,19 +168,19 @@ export async function encryptTextMessage(token, user, roomId, content) {
   return encryptPayload(entry, roomId, { content });
 }
 
-// Encrypts file bytes + caption/metadata. Server stores ciphertext only.
-export async function encryptFileMessage(token, user, roomId, file, caption) {
+// Encrypts file bytes in 1 MiB AES-GCM chunks (format 2) so large files are never held whole in memory; each chunk uses a unique IV derived from fileIv and binds its index as additional data. Server stores ciphertext only.
+const chunkIv=(baseIv,index)=>{ const iv=new Uint8Array(baseIv); const view=new DataView(iv.buffer); view.setUint32(8,(view.getUint32(8)^index)>>>0); return iv; }; export async function encryptFileMessage(token, user, roomId, file, caption) {
   const entry = await syncRoomKey(token, user, roomId);
   if (entry.status !== 'ready') throw new Error('E2EE key not available yet — waiting for a room member to share it. File not sent.');
   const fileIv = crypto.getRandomValues(new Uint8Array(12));
-  const cipherBytes = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: fileIv }, entry.key, await file.arrayBuffer());
+  const chunkSize=1024*1024; const parts=[]; for(let offset=0,index=0; offset<file.size || index===0; offset+=chunkSize,index+=1){ parts.push(await crypto.subtle.encrypt({name:'AES-GCM',iv:chunkIv(fileIv,index),additionalData:enc.encode(String(index))},entry.key,await file.slice(offset,offset+chunkSize).arrayBuffer())); if(file.size===0) break; }
   const kind = file.type.startsWith('image/') ? 'image' : file.type.startsWith('video/') ? 'video' : file.type.startsWith('audio/') ? 'audio' : 'file';
   const envelope = await encryptPayload(entry, roomId, {
     content: caption || '',
     fileIv: b64(fileIv),
-    attachment: { filename: file.name, mimeType: file.type || 'application/octet-stream', size: file.size, kind },
+    attachment: { filename: file.name, mimeType: file.type || 'application/octet-stream', size: file.size, kind, fileFormat: 2, chunkSize },
   });
-  return { blob: new Blob([cipherBytes], { type: 'application/octet-stream' }), envelope };
+  return { blob: new Blob(parts, { type: 'application/octet-stream' }), envelope };
 }
 
 // Transforms a stored message for display. Legacy plaintext messages (sent
@@ -209,6 +209,6 @@ export async function decryptMessage(token, user, roomId, message) {
 export async function decryptAttachment(token, user, message, cipherBlob) {
   const entry = await syncRoomKey(token, user, message.roomId);
   if (entry.status !== 'ready' || !message.fileIv) throw new Error('E2EE key not available');
-  const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(message.fileIv) }, entry.key, await cipherBlob.arrayBuffer());
+  if(message.attachment?.fileFormat===2){ const chunkSize=message.attachment.chunkSize||1024*1024; const cipherChunk=chunkSize+16; const parts=[]; const baseIv=unb64(message.fileIv); for(let offset=0,index=0; offset<cipherBlob.size; offset+=cipherChunk,index+=1){ parts.push(await crypto.subtle.decrypt({name:'AES-GCM',iv:chunkIv(baseIv,index),additionalData:enc.encode(String(index))},entry.key,await cipherBlob.slice(offset,offset+cipherChunk).arrayBuffer())); } return new Blob(parts,{type:message.attachment?.mimeType||'application/octet-stream'}); } const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(message.fileIv) }, entry.key, await cipherBlob.arrayBuffer());
   return new Blob([plain], { type: message.attachment?.mimeType || 'application/octet-stream' });
 }
