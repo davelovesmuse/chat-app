@@ -51,7 +51,7 @@ function bucket(){ if(!mongoose.connection.db) throw new Error('Database not rea
 const limiter=(max)=>rateLimit({windowMs:15*60*1000,max,standardHeaders:true,legacyHeaders:false,message:{error:'Too many requests, please try again later.'}});
 const upload=multer({storage:multer.memoryStorage(),limits:{fileSize:MAX_FILE_SIZE,files:1,fields:2,fieldSize:4096,parts:4},fileFilter:(req,file,cb)=>{ const ext=extOf(file.originalname); if(ext!=='bin'&&(!ALLOWED[ext]||BLOCKED.has(ext))) return cb(Object.assign(new Error('File type not allowed'),{status:415})); cb(null,true); }});
 
-export function registerUploadRoutes(app,{auth,Room,Message,isMember,cleanText,validEncrypted,emitToRoom}){
+export function registerUploadRoutes(app,{auth,Room,Message,isMember,cleanText,validEncrypted,emitToRoom}){ const cleanupOrphans=async()=>{ try{ if(!mongoose.connection.db) return; const referenced=new Set((await Message.distinct('attachment.fileId')).map(String)); const cutoff=new Date(Date.now()-3600*1000); const files=await bucket().find({uploadDate:{$lt:cutoff}}).toArray(); let removed=0; for(const f of files){ if(!referenced.has(String(f._id))){ await bucket().delete(f._id); removed+=1; } } if(removed) console.warn(JSON.stringify({ts:new Date().toISOString(),event:'gridfs_orphans_removed',removed})); }catch(e){ console.error('gridfs cleanup',e); } }; setTimeout(cleanupOrphans,60000).unref?.(); setInterval(cleanupOrphans,6*3600*1000).unref?.();
   app.post('/api/rooms/:roomId/messages/file',auth,limiter(30),(req,res)=>{
     upload.single('file')(req,res,async(err)=>{
       if(err){ const status=err.code==='LIMIT_FILE_SIZE'?413:(err.status||400); return res.status(status).json({error:err.code==='LIMIT_FILE_SIZE'?'File is larger than 10 MB':err.message}); }
