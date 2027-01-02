@@ -84,8 +84,7 @@ export default function Auth() {
           </button>
         </form>
         {otpStep && (<>
-          {isLogin && resetStep === 0 && !otpStep && <p className="auth-switch"><button type="button" onClick={() => { setResetStep(1); setOtp('000000'); setError(''); setNotice('Enter your account email to receive a reset code.'); }}>Forgot password?</button></p>} {resetStep > 0 && <p className="auth-switch"><button type="button" onClick={() => { setResetStep(0); setOtp(''); setError(''); setNotice(''); }}>Back to sign in</button></p>} <p className="auth-switch">
-            <p className="auth-switch">Did not get it? <button type="button" onClick={handleResend} disabled={loading}>Resend code</button>
+          {isLogin && resetStep === 0 && !otpStep && <p className="auth-switch"><button type="button" onClick={() => { setResetStep(1); setOtp('000000'); setError(''); setNotice('Enter your account email to receive a reset code.'); }}>Forgot password?</button></p>} {resetStep > 0 && <p className="auth-switch"><button type="button" onClick={() => { setResetStep(0); setOtp(''); setError(''); setNotice(''); }}>Back to sign in</button></p>} <p className="auth-switch">Did not get it? <button type="button" onClick={handleResend} disabled={loading}>Resend code</button>
             {' · '}<button type="button" onClick={() => setOtpStep(false)} disabled={loading}>Change details</button>
           </p></>)}
         {isLogin && resetStep === 0 && !otpStep && <p className="auth-switch"><button type="button" onClick={() => { setResetStep(1); setOtp('000000'); setError(''); setNotice('Enter your account email to receive a reset code.'); }}>Forgot password?</button></p>} {resetStep > 0 && <p className="auth-switch"><button type="button" onClick={() => { setResetStep(0); setOtp(''); setError(''); setNotice(''); }}>Back to sign in</button></p>} <p className="auth-switch">
