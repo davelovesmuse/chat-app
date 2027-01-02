@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useAuthStore } from '../store';
-import { register, verifyOtp, resendOtp, login, forgotPassword, resetPassword, googleLogin, fetchAuthConfig } from '../api';
+import { register, verifyOtp, resendOtp, login, forgotPassword, resetPassword, googleLogin, fetchAuthConfig, setTurnstileToken } from '../api';
 
-export default function Auth() {
+const TURNSTILE_SITE_KEY = import.meta.env.VITE_TURNSTILE_SITE_KEY; let turnstileScriptPromise = null; function loadTurnstile() { if (window.turnstile) return Promise.resolve(); if (!turnstileScriptPromise) { turnstileScriptPromise = new Promise((resolve, reject) => { const s = document.createElement('script'); s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'; s.async = true; s.onload = resolve; s.onerror = reject; document.head.appendChild(s); }); } return turnstileScriptPromise; } function TurnstileWidget() { const ref = useRef(null); const widgetId = useRef(null); const [captchaError, setCaptchaError] = useState(''); useEffect(() => { if (!TURNSTILE_SITE_KEY) { setCaptchaError('Captcha is not configured.'); return undefined; } let cancelled = false; const onReset = () => { setTurnstileToken(''); if (window.turnstile && widgetId.current !== null) { try { window.turnstile.reset(widgetId.current); } catch { /* widget gone */ } } }; window.addEventListener('turnstile-reset', onReset); loadTurnstile().then(() => { if (cancelled || !ref.current || !window.turnstile) return; widgetId.current = window.turnstile.render(ref.current, { sitekey: TURNSTILE_SITE_KEY, action: 'auth', theme: 'auto', callback: (token) => { setCaptchaError(''); setTurnstileToken(token); }, 'expired-callback': () => setTurnstileToken(''), 'error-callback': () => { setTurnstileToken(''); setCaptchaError('Captcha failed to load. Please retry.'); } }); }).catch(() => { if (!cancelled) setCaptchaError('Captcha failed to load. Please retry.'); }); return () => { cancelled = true; window.removeEventListener('turnstile-reset', onReset); setTurnstileToken(''); if (window.turnstile && widgetId.current !== null) { try { window.turnstile.remove(widgetId.current); } catch { /* widget gone */ } } }; }, []); return (<div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6, margin: '12px 0' }}><div ref={ref} aria-label="Captcha verification" />{captchaError ? <p role="alert" style={{ margin: 0 }}>{captchaError}</p> : null}</div>); } export default function Auth() {
   const [isLogin, setIsLogin] = useState(true);
   const [otpStep, setOtpStep] = useState(false); const [resetStep, setResetStep] = useState(0);
   const [username, setUsername] = useState('');
@@ -91,7 +91,7 @@ export default function Auth() {
               </div>
             </>
           )}
-          <button type="submit" className="auth-btn" disabled={loading}>
+          <TurnstileWidget /><button type="submit" className="auth-btn" disabled={loading}>
             {loading ? 'Please wait…' : resetStep === 1 ? 'Send Reset Code' : resetStep === 2 ? 'Update Password' : otpStep ? 'Verify & Create Account' : isLogin ? 'Sign In' : 'Send Verification Code'}
           </button>
         </form>

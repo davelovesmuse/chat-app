@@ -12,7 +12,7 @@ async function request(path, options = {}, retried = false) { if (!retried && !p
   if (Array.isArray(data)) return data;
   return { ...data, ok: res.ok, status: res.status };
 }
-const post = (path, body, token) => request(path, { method: 'POST', headers: getHeaders(token), body: JSON.stringify(body || {}) });
+let turnstileToken = ''; export const setTurnstileToken = (t) => { turnstileToken = t || ''; }; const TURNSTILE_PATHS = new Set(['/auth/register', '/auth/verify-otp', '/auth/resend-otp', '/auth/login', '/auth/forgot-password', '/auth/reset-password']); const post = async (path, body, token) => { if (!TURNSTILE_PATHS.has(path)) return request(path, { method: 'POST', headers: getHeaders(token), body: JSON.stringify(body || {}) }); if (import.meta.env.VITE_TURNSTILE_SITE_KEY && !turnstileToken) throw new Error('Please complete the captcha verification.'); try { return await request(path, { method: 'POST', headers: getHeaders(token), body: JSON.stringify({ ...(body || {}), turnstileToken }) }); } finally { turnstileToken = ''; if (typeof window !== 'undefined') window.dispatchEvent(new Event('turnstile-reset')); } };
 
 export const register = (username, email, password) => post('/auth/register', { username, email, password });
 export const verifyOtp = (email, otp) => post('/auth/verify-otp', { email, otp });
