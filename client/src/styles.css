@@ -235,3 +235,45 @@ input,textarea{color-scheme:dark}
 .message-content{background:#262626!important;color:#f5f5f5!important;border-radius:22px!important;padding:9px 14px!important}
 .message.own .message-content,.own .message-content{background:linear-gradient(135deg,#7b2ff7,#f107a3)!important;color:#fff!important}
 .message-meta,.message-time{color:#a8a8a8!important}
+
+
+} /* close the earlier unclosed max-width:820px block */ /* ---- Single-pill composer + sticker picker ----
+   The wrapper is the only bordered/background shape. The textarea and
+   buttons inside it are borderless/transparent, so there is no second
+   inner pill or overlapping border (the previous double-shape bug came
+   from global input/textarea rules styling .message-input as well). */
+.message-input-area{display:flex;flex-direction:column;gap:8px;box-sizing:border-box;border:0!important}
+.message-form{display:flex;width:100%;box-sizing:border-box;border:0!important;background:transparent!important}
+.message-input-wrapper.composer-pill{display:flex;align-items:center;gap:2px;flex:1 1 auto;width:100%;min-width:0;min-height:52px;box-sizing:border-box;padding:4px;border:1px solid #363636!important;border-radius:26px!important;background:#161616!important;box-shadow:none!important;overflow:hidden}
+.message-input-wrapper.composer-pill:focus-within{border-color:#0095f6!important;outline:none}
+.composer-pill .message-input{flex:1 1 auto;min-width:0;width:auto;max-height:120px;box-sizing:border-box;margin:0;padding:10px 6px;border:0!important;border-radius:0!important;outline:0!important;background:transparent!important;box-shadow:none!important;color:#f5f5f5!important;font-size:16px;line-height:1.35;resize:none;overflow-y:auto}
+.composer-pill .composer-btn{flex:0 0 42px;width:42px;height:42px;margin:0;padding:0;border:0!important;border-radius:50%!important;background:transparent!important;box-shadow:none!important;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:#f5f5f5;font-size:20px;line-height:1}
+.composer-pill .composer-btn:hover,.composer-pill .composer-btn:active{background:#262626!important}
+.composer-pill .composer-btn:focus-visible{outline:2px solid #0095f6;outline-offset:-2px}
+.composer-pill .send-btn{color:#0095f6!important}
+.composer-pill .send-btn:disabled{opacity:.45;cursor:default}
+.sticker-picker{width:100%;box-sizing:border-box;max-height:min(46dvh,380px);overflow-y:auto;padding:12px;border:1px solid #363636;border-radius:20px;background:#121212;color:#f5f5f5}
+.sticker-picker-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sticker-tabs{display:flex;gap:6px;flex-wrap:wrap}
+.sticker-tabs button{border:1px solid #363636;border-radius:999px;background:transparent;color:#a8a8a8;padding:7px 14px;font-size:14px;cursor:pointer}
+.sticker-tabs button.active{background:#f5f5f5;color:#000;border-color:#f5f5f5;font-weight:600}
+.sticker-close{flex:0 0 36px;width:36px;height:36px;border:0;border-radius:50%;background:transparent;color:#a8a8a8;font-size:16px;cursor:pointer}
+.sticker-close:hover{background:#262626;color:#fff}
+.sticker-hint{margin:10px 2px;color:#a8a8a8;font-size:12px;line-height:1.45}
+.sticker-empty{margin:18px 2px;color:#a8a8a8;font-size:14px;text-align:center}
+.sticker-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(48px,1fr));gap:6px}
+.sticker-item{height:52px;border:0;border-radius:14px;background:transparent;font-size:32px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.sticker-item:hover,.sticker-item:active{background:#262626;transform:scale(1.06)}
+.sticker-item:focus-visible{outline:2px solid #0095f6;outline-offset:-2px}
+.message-content.sticker-message{background:transparent!important;box-shadow:none!important;padding:2px 6px!important}
+.sticker-text{font-size:56px;line-height:1.15}
+@media (max-width:820px){
+  .message-input-area{left:0;right:0;padding:8px 10px calc(8px + env(safe-area-inset-bottom))!important}
+  .message-input-wrapper.composer-pill{min-height:52px;padding:3px;border-radius:26px!important}
+  .composer-pill .composer-btn{flex-basis:40px;width:40px;height:40px;font-size:19px}
+  .composer-pill .message-input{font-size:16px!important;padding:9px 4px}
+  .sticker-picker{max-height:42dvh;border-radius:18px;padding:10px}
+  .sticker-grid{grid-template-columns:repeat(auto-fill,minmax(44px,1fr))}
+  .sticker-item{height:48px;font-size:30px}
+  .sticker-text{font-size:52px}
+}
