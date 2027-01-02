@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useAuthStore } from './store';
 import Auth from './components/Auth';
 import Sidebar from './components/Sidebar';
-import ChatArea from './components/ChatArea'; import { ensureIdentity } from './e2ee';
+import ChatArea from './components/ChatArea'; import { ensureIdentity, syncRoomKey } from './e2ee'; import { newSocket } from './api';
 
 function AppFooter({ auth = false }) {
   return (
@@ -20,7 +20,7 @@ export default function App() {
     const handleResize = () => { if (window.innerWidth >= 768) setSidebarOpen(false); };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, []);   useEffect(() => { if (user && token) ensureIdentity(token, user).catch(() => {}); }, [user?.id, token]);
+  }, []);   useEffect(() => { if (user && token) ensureIdentity(token, user).catch(() => {}); }, [user?.id, token]); useEffect(() => { if (!user || !token) return undefined; const socket = newSocket(token); const onKey = (payload = {}) => { if (payload.roomId) syncRoomKey(token, user, payload.roomId, true).catch(() => {}); }; socket.on('room-key-request', onKey); socket.on('room-keys-updated', onKey); return () => socket.disconnect(); }, [user?.id, token]);
 
   if (!user || !token) {
     return (
