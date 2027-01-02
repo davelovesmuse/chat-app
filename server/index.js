@@ -181,6 +181,7 @@ app.get('/api/messages/:roomId', auth, async (req, res) => {
     res.json(await Message.find({ room: req.params.roomId }).sort({ createdAt: 1 }).limit(100));
   } catch (e) { console.error(e); res.status(500).json({ error: 'Could not load messages' }); }
 });
+registerUploadRoutes(app, { auth, Room, Message, isMember, cleanText, emitToRoom: (roomId, msg) => io.to(String(roomId)).emit('new-message', msg) });
 app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
 app.use((err, req, res, next) => { if (err.message === 'Origin not allowed by CORS') return res.status(403).json({ error: err.message }); if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Request too large' }); console.error(err); res.status(500).json({ error: 'Server error' }); });
 io.use((socket, next) => { try { const decoded = jwt.verify(socket.handshake.auth?.token || '', JWT_SECRET); socket.userId = decoded.id; socket.username = decoded.username; next(); } catch { next(new Error('Authentication error')); } });
@@ -214,5 +215,4 @@ io.on('connection', (socket) => {
   socket.on('stop-typing', (data) => { const roomId = data?.roomId || socket.currentRoom; if (typeof roomId === 'string' && socket.rooms.has(roomId)) socket.to(roomId).emit('user-typing', { userId: socket.userId, username: socket.username, isTyping: false, roomId }); });
 });
 const PORT = process.env.PORT || 5000;
-registerUploadRoutes(app, { auth, Room, Message, isMember, cleanText, emitToRoom: (roomId, msg) => io.to(String(roomId)).emit('new-message', msg) });
 httpServer.listen(PORT, () => console.log(`Server running on port ${PORT}`));
