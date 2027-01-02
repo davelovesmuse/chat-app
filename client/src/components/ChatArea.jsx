@@ -26,7 +26,7 @@ function StickerPicker({ tab, setTab, recent, onSticker, onEmoji, onClose }) {
         </div>
         <button type="button" className="sticker-close" aria-label="Close sticker picker" onClick={onClose}>✕</button>
       </div>
-      <p className="sticker-hint">{tab==='emoji' ? 'Tap an emoji to add it to your message.' : 'Tap a sticker to send it.'} Built-in pack — TikTok has no official public sticker API/embed for third-party chat, so TikTok stickers are not synced.</p>
+      <p className="sticker-hint">{tab==='emoji' ? 'Tap an emoji to add it to your message.' : 'Tap a sticker to send it.'}</p>
       {items.length ? (
         <div className="sticker-grid">
           {items.map((item, i) => (
