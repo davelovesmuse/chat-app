@@ -15,7 +15,7 @@ export function KlipyStickerMessage({ content }) {
   }
 }
 
-  } }  export default function KlipyStickerPicker({ onPick, builtIn }) {
+   export default function KlipyStickerPicker({ onPick, builtIn }) {
   const token = useAuthStore((state) => state.token);
   const [tab, setTab] = useState('trending');
   const [query, setQuery] = useState('');
