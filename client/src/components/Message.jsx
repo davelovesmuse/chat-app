@@ -49,12 +49,12 @@ export default function Message({ message, currentUserId, onEdit, onUnsend }) {
       {!isOwn && <div className="message-avatar" style={{ background: userColor }}>{username.slice(0, 1).toUpperCase()}</div>}
       <div className={`message-content ${sticker ? 'sticker-message' : ''}`}>
         <div className="message-header">{!isOwn && <span className="message-username">{username}</span>}{message.e2ee ? <span className="e2ee-lock" title="End-to-end encrypted">🔒</span> : <span className="e2ee-legacy" title="Sent before E2EE was enabled">not encrypted</span>}<time className="message-time" dateTime={message.createdAt}>{time}</time>{message.editedAt && <span className="message-edited">edited</span>}</div>
-        <div className={`message-text ${sticker ? 'sticker-text' : ''}`}>{message.attachment?.fileId && <Attachment message={message} />}{message.content && <div>{message<KlipyStickerMessage content={message.content} />}</div>
+        <div className={`message-text ${sticker ? 'sticker-text' : ''}`}>{message.attachment?.fileId && <Attachment message={message} />}{message.content && <div>{message<Klipy<StickerMessage content={message.content} />}</div>}
       </div>
       {isOwn && <button type="button" className="message-options-btn" aria-label="Message options" aria-haspopup="menu" aria-expanded={menuOpen} onClick={() => setMenuOpen((v) => !v)}>⋯</button>}
       {isOwn && menuOpen && !editing && <div className="message-menu" role="menu">{canEdit && <button type="button" role="menuitem" onClick={() => { setDraft(message.content || ''); setEditing(true); }}>Edit</button>}<button type="button" role="menuitem" className="danger" disabled={busy} onClick={unsend}>Unsend</button><button type="button" role="menuitem" onClick={() => setMenuOpen(false)}>Cancel</button></div>}
-      {editing && <div className="message-edit-form"><textarea value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus rows={3} aria-label="Edit message" /><div className="message-edit-actions"><button type="button" disabled={busy || !draft.trim()} onClick={saveEdit}>Save</button><button type="button" disabled={busy} onClick={() => { setEditing(false); setMenuOpen(false); }}>Cancel</button></div></div>}
-      {actionError && <div className="message-action-error" role="alert">{actionError}</div>}
+      {editing && <div className="message-edit-form"><textarea value={draft} onChange={(e) => setDraft(e.target.value)} autoFocus rows={3} aria-label="Edit message" /><div className="message-edit-actions"><button type="button" disabled={busy || !draft.trim()} onClick={saveEdit}>Save</button><button type="button" disabled={busy} onClick={() => { setEdlse); setMenuOpen(false); }}>Cancel</button></div></div>}}
+      {actionError && <div className="message-action-error" role="alert">{actionError}</div
       {isOwn && <div className="message-avatar" style={{ background: userColor }}>{username.slice(0, 1).toUpperCase()}</div>}
     </div>
   );
