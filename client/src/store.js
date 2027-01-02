@@ -6,8 +6,9 @@ export const useAuthStore = create(
     (set) => ({
       user: null,
       token: null,
-      setAuth: (user, token) => set({ user, token }),
-      logout: () => set({ user: null, token: null }),
+      refreshToken: null,
+      setAuth: (user, token, refreshToken = null) => set({ user, token, refreshToken }),
+      logout: () => set({ user: null, token: null, refreshToken: null }),
     }),
     { name: 'chat-auth' }
   )
@@ -23,7 +24,7 @@ export const useChatStore = create((set, get) => ({
   addRoom: (room) => set({ rooms: [room, ...get().rooms] }),
   setCurrentRoom: (room) => set({ currentRoom: room, messages: [], typingUsers: new Set() }),
   setMessages: (messages) => set({ messages }),
-  addMessage: (message) => set({ messages: message?._id && get().messages.some(m=>m._id===message._id) ? get().messages : [...get().messages.slice(-199), message] }),
+  addMessage: (message) => set({ messages: message?._id && get().messages.some(m => m._id === message._id) ? get().messages : [...get().messages.slice(-199), message] }),
   setTyping: (userId, username, isTyping) => {
     const typingUsers = new Set(get().typingUsers);
     if (isTyping) typingUsers.add(`${userId}:${username}`);
