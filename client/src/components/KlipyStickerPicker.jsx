@@ -68,4 +68,3 @@ export function KlipyStickerMessage({ content }) {
     </div>
   );
 }
-}
