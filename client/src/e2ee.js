@@ -150,11 +150,11 @@ export async function syncRoomKey(token, user, roomId, force = false) {
   }
 
   const now = Date.now();
-  if (now - (lastRequest.get(cacheKey) || 0) > 30000) {
+  if (now - (lastRequest.get(cacheKey) || 0) > 2500) {
     lastRequest.set(cacheKey, now);
     requestRoomKey(token, roomId).catch(() => {});
   }
-  return { status: 'waiting' };
+  return { status: 'waiting', creatorOnline: !!data.creatorOnline, holderOnline: !!data.holderOnline, onlineMemberIds: data.onlineMemberIds || [], message: data.holderOnline ? 'A key holder is online — rewrap requested just now, retrying every few seconds…' : data.creatorOnline ? 'The room creator is online — key requested just now, retrying every few seconds…' : 'No key holder is online right now. Your request is saved and will complete automatically as soon as the creator or a key holder opens the app; retrying every few seconds…' };
 }
 
 async function encryptPayload(entry,roomId,payload,senderId=''){const iv=randomIv();const ciphertext=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aadBytes('message-v2',roomId,senderId,entry.keyId)},entry.key,enc.encode(JSON.stringify({v:2,senderId,...payload})));return {v:2,alg:'AES-GCM',keyId:entry.keyId,iv:b64(iv),ciphertext:b64(ciphertext)};}
