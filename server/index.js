@@ -63,7 +63,7 @@ async function sendOtpEmail(email, username, otp) {
   }
   await transporter.sendMail({ from: SMTP_FROM, to: email, subject, text, html });
 }
-app.get('/api/health', (req, res) => res.json({ status: 'ok', smtpConfigured: emailConfigured, emailProvider: BREVO_API_KEY ? 'brevo' : smtpConfigured ? 'smtp' : null, timestamp: new Date().toISOString() }));
+app.get('/api/health', (req, res) => res.json({ status: 'ok', timestamp: new Date().toISOString() }));
 const MONGO_URI = process.env.MONGO_URI || 'mongodb://localhost:27017/chatapp';
 mongoose.connect(MONGO_URI).then(() => console.log('MongoDB connected')).catch(err => console.error('MongoDB error:', err.message));
 const userSchema = new mongoose.Schema({ username: { type: String, required: true, unique: true, trim: true, maxlength: 30 }, email: { type: String, unique: true, sparse: true, lowercase: true, trim: true }, emailVerified: { type: Boolean, default: false }, password: { type: String, required: true }, createdAt: { type: Date, default: Date.now } });
