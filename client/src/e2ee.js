@@ -100,11 +100,11 @@ async function wrapForMissingMembers(token, userId, roomId, identity, entry, dat
 
 // Returns { status: 'ready', key, keyId } or { status: 'waiting' } when no
 // member has wrapped the room key for this device yet.
-export async function syncRoomKey(token, user, roomId) {
+export async function syncRoomKey(token, user, roomId, force = false) {
   const userId = idOf(user);
   const cacheKey = `${userId}:${roomId}`;
   const identity = await ensureIdentity(token, user);
-  let entry = roomCache.get(cacheKey) || await idbGet(`room:${cacheKey}`);
+  let entry = roomCache.get(cacheKey) || await idbGet(`room:${cacheKey}`); if (entry && !force) { roomCache.set(cacheKey, entry); return { status: 'ready', ...entry }; }
   const data = await fetchRoomKeys(token, roomId);
 
   if (entry && data.keyId && entry.keyId !== data.keyId) entry = null; // stale local key
