@@ -1,9 +1,9 @@
-import { uploadFile } from '../api.js';
+import { uploadEncryptedFile } from '../api.js';
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { useChatStore, useAuthStore } from '../store';
 import Message from './Message';
-import TypingIndicator from './TypingIndicator';
+import TypingIndicator from './TypingIndicator'; import { syncRoomKey, encryptTextMessage, encryptFileMessage, decryptMessage } from '../e2ee';
 
 // Built-in Unicode sticker pack. TikTok publishes no official public
 // sticker API/embed for third-party chat (its developer products cover
@@ -44,7 +44,7 @@ export default function ChatArea() {
   const [socket, setSocket] = useState(null);
   const [pendingFile, setPendingFile] = useState(null);
   const [uploading, setUploading] = useState(false);
-  const [uploadError, setUploadError] = useState('');
+  const [uploadError, setUploadError] = useState('');   const [e2eeStatus, setE2eeStatus] = useState('waiting');
   const [connected, setConnected] = useState(false);
   const [showStickers, setShowStickers] = useState(false);
   const [pickerTab, setPickerTab] = useState('stickers');
@@ -61,16 +61,16 @@ export default function ChatArea() {
     newSocket.on('connect', () => { setConnected(true); if (currentRoom) newSocket.emit('join-room', currentRoom._id); });
     newSocket.on('disconnect', () => setConnected(false));
     newSocket.on('connect_error', (err) => { console.error('Socket connection error:', err.message); setConnected(false); });
-    newSocket.on('room-messages', (msgs) => setMessages(msgs));
-    newSocket.on('new-message', (msg) => addMessage(msg));
+    newSocket.on('room-messages', async (msgs) => { const roomId = currentRoom?._id; if (roomId) { try { setE2eeStatus((await syncRoomKey(token, user, roomId, true)).status); } catch { setE2eeStatus('waiting'); } setMessages(await Promise.all((msgs || []).map((m) => decryptMessage(token, user, roomId, m)))); } });
+    newSocket.on('new-message', async (msg) => addMessage(await decryptMessage(token, user, msg.room, msg)));
     newSocket.on('user-joined', (data) => addMessage({ _id: Date.now().toString(), type: 'system', content: `${data.username} joined the room`, createdAt: new Date().toISOString() }));
     newSocket.on('user-left', (data) => addMessage({ _id: Date.now().toString(), type: 'system', content: `${data.username} left the room`, createdAt: new Date().toISOString() }));
-    newSocket.on('user-typing', ({ userId, username, isTyping }) => { if (userId !== user.id) setTyping(userId, username, isTyping); });
+    newSocket.on('user-typing', ({ userId, username, isTyping }) => { if (userId !== user.id) setTyping(userId, username, isTyping); }); const onKeyEvent = async () => { const roomId = currentRoom?._id; if (!roomId) return; try { const st = await syncRoomKey(token, user, roomId, true); setE2eeStatus(st.status); if (st.status === 'ready') { const cur = useChatStore.getState().messages; setMessages(await Promise.all(cur.map((m) => m.locked ? decryptMessage(token, user, roomId, m) : m))); } } catch { setE2eeStatus('waiting'); } }; newSocket.on('room-keys-updated', onKeyEvent); newSocket.on('room-key-request', onKeyEvent);
     setSocket(newSocket);
     return () => newSocket.close();
   }, [token, user, currentRoom, setMessages, addMessage, setTyping, SOCKET_URL]);
 
-  useEffect(() => { if (socket && currentRoom) socket.emit('join-room', currentRoom._id); }, [socket, currentRoom]);
+  useEffect(() => { if (socket && currentRoom) socket.emit('join-room', currentRoom._id); }, [socket, currentRoom]); useEffect(() => { if (!currentRoom || !token || !user) return undefined; const roomId = currentRoom._id; const refresh = async () => { try { const st = await syncRoomKey(token, user, roomId, true); setE2eeStatus(st.status); if (st.status === 'ready') { const cur = useChatStore.getState().messages; if (cur.some((m) => m.locked)) setMessages(await Promise.all(cur.map((m) => m.locked ? decryptMessage(token, user, roomId, m) : m))); } } catch { setE2eeStatus('waiting'); } }; refresh(); const timer = setInterval(refresh, 20000); return () => clearInterval(timer); }, [currentRoom?._id, token, user?.id]);
   useEffect(() => { messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' }); }, [messages]);
   useEffect(() => { setShowStickers(false); }, [currentRoom]);
 
@@ -80,9 +80,9 @@ export default function ChatArea() {
     return next;
   });
 
-  const sendSticker = (sticker) => {
+  const sendSticker = async (sticker) => {
     if (!socket || !currentRoom) return;
-    socket.emit('send-message', { content: sticker });
+    try { socket.emit('send-message', { encrypted: await encryptTextMessage(token, user, currentRoom._id, sticker) }); } catch (err) { setUploadError(err.message); return; }
     remember(sticker);
     setShowStickers(false);
   };
@@ -100,7 +100,7 @@ export default function ChatArea() {
       const caption = input?.value?.trim() || '';
       setUploading(true); setUploadError('');
       try {
-        const msg = await uploadFile(token, currentRoom.id || currentRoom._id, pendingFile, caption);
+        const roomId = currentRoom.id || currentRoom._id; const { blob, envelope } = await encryptFileMessage(token, user, roomId, pendingFile, caption); const uploaded = await uploadEncryptedFile(token, roomId, blob, envelope); const msg = await decryptMessage(token, user, roomId, uploaded);
         addMessage(msg); setPendingFile(null);
         if (fileInputRef.current) fileInputRef.current.value = '';
         if (input) { input.value = ''; input.style.height = 'auto'; }
@@ -109,7 +109,7 @@ export default function ChatArea() {
     }
     const content = input?.value?.trim();
     if (!content || !socket || !currentRoom) return;
-    socket.emit('send-message', { content });
+    try { socket.emit('send-message', { encrypted: await encryptTextMessage(token, user, currentRoom._id, content) }); } catch (err) { setUploadError(err.message); return; }
     input.value = ''; input.style.height = 'auto';
     setShowStickers(false);
   };
@@ -138,7 +138,7 @@ export default function ChatArea() {
       <header className="chat-header">
         <div className="chat-header-info">
           <div className="chat-avatar" style={{ background: `hsl(${(currentRoom._id.split('').reduce((a,c)=>a+c.charCodeAt(0),0)%360)}, 70%, 50%)` }}>{currentRoom.name.slice(0,2).toUpperCase()}</div>
-          <div><div className="chat-title">{currentRoom.name}</div>{currentRoom.description && <div className="chat-subtitle">{currentRoom.description}</div>}</div>
+          <div><div className="chat-title">{currentRoom.name} <span className="e2ee-badge" title="End-to-end encrypted: the server stores ciphertext only">{e2eeStatus === 'ready' ? '🔒 E2EE' : '⏳ E2EE key pending'}</span></div>{currentRoom.description && <div className="chat-subtitle">{currentRoom.description}</div>}</div>
         </div>
         <div className="chat-actions"><span className={`icon-btn ${connected ? '' : 'disconnected'}`} title={connected ? 'Connected' : 'Disconnected'}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">{connected ? <circle cx="12" cy="12" r="10" fill="currentColor"/> : <circle cx="12" cy="12" r="10"/>}</svg></span></div>
       </header>
