@@ -1,3 +1,4 @@
+import { uploadFile } from '../api.js';
 import { useEffect, useRef, useState } from 'react';
 import { io } from 'socket.io-client';
 import { useChatStore, useAuthStore } from '../store';
@@ -9,6 +10,7 @@ export default function ChatArea() {
   const { token, user } = useAuthStore();
   const { currentRoom, messages, setMessages, addMessage, typingUsers, setTyping, setCurrentRoom } = useChatStore();
   const [socket, setSocket] = useState(null);
+  const [pendingFile, setPendingFile] = useState(null); const [uploading, setUploading] = useState(false); const [uploadError, setUploadError] = useState(''); const fileInputRef = useRef(null);
   const [connected, setConnected] = useState(false);
   const messagesEndRef = useRef(null);
   const typingTimeoutRef = useRef(null);
@@ -87,8 +89,9 @@ export default function ChatArea() {
 
   useEffect(() => { scrollToBottom(); }, [messages]);
 
-  const handleSend = (e) => {
+  const handleSend = async (e) => {
     e.preventDefault();
+    if (pendingFile) { const caption = e.target.elements.message?.value?.trim() || ''; setUploading(true); setUploadError(''); try { const msg = await uploadFile(token, currentRoom._id, pendingFile, caption); addMessage(msg); setPendingFile(null); if (fileInputRef.current) fileInputRef.current.value=''; e.target.reset(); } catch (err) { setUploadError(err.message); } finally { setUploading(false); } return; }
     const form = e.target;
     const input = form.elements.message;
     const content = input.value.trim();
@@ -152,13 +155,13 @@ export default function ChatArea() {
         <div ref={messagesEndRef} />
       </div>
 
-      <form className="message-input-area" onSubmit={handleSend}>
+      {pendingFile && <div className="pending-file"><span>{pendingFile.type.startsWith('image/')?'🖼️':'📎'} {pendingFile.name} ({(pendingFile.size/1024).toFixed(0)} KB)</span><button type="button" aria-label="Remove attachment" onClick={()=>{setPendingFile(null); if(fileInputRef.current) fileInputRef.current.value='';}}>✕</button></div>}{uploadError && <div className="upload-error" role="alert">{uploadError}</div>}<form className="message-input-area" onSubmit={handleSend}>
         <div className="message-form">
-          <div className="message-input-wrapper">
+          <input ref={fileInputRef} type="file" className="file-input-hidden" aria-label="Attach a photo or file" accept="image/png,image/jpeg,image/gif,image/webp,.pdf,.txt,.md,.csv,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.zip,.mp3,.wav,.mp4,.webm" onChange={(e)=>{ const f=e.target.files?.[0]; setUploadError(''); if(!f){setPendingFile(null);return;} if(f.size>10*1024*1024){setUploadError('File is larger than 10 MB'); e.target.value=''; return;} setPendingFile(f); }} /><button type="button" className="attach-btn" aria-label="Attach photo or file" title="Attach photo or file (max 10 MB)" onClick={()=>fileInputRef.current?.click()}>📎</button><div className="message-input-wrapper">
             <textarea
               name="message"
               className="message-input"
-              placeholder="Type a message... (Enter to send, Shift+Enter for new line)"
+              placeholder="Message…"
               onInput={handleTyping}
               onKeyDown={handleKeyDown}
               rows={1}

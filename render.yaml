@@ -44,6 +44,24 @@ services:
     envVars:
       - key: VITE_API_URL
         value: https://chat-api-jldy.onrender.com
+      - key: NODE_VERSION
+        value: "22"
+    headers:
+      - path: /*
+        name: Content-Security-Policy
+        value: "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://chat-api-jldy.onrender.com; media-src 'self' blob: https://chat-api-jldy.onrender.com; connect-src 'self' https://chat-api-jldy.onrender.com wss://chat-api-jldy.onrender.com; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+      - path: /*
+        name: X-Frame-Options
+        value: DENY
+      - path: /*
+        name: Referrer-Policy
+        value: no-referrer
+      - path: /*
+        name: Permissions-Policy
+        value: "camera=(), microphone=(), geolocation=(), payment=()"
     routes:
       - type: rewrite
         source: /*

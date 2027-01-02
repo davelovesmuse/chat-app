@@ -133,3 +133,6 @@ SMTP_FROM=you@gmail.com
 Any SMTP provider works with the same five variables (use port 465 for implicit TLS).
 
 Rooms may have an optional password (bcrypt-hashed). Joining a protected room requires it via `POST /api/rooms/:id/join`; message history and socket join/send are restricted to room members.
+
+## File & photo sharing
+Rooms support photo/file attachments (max 10 MB) via the 📎 button. Files are stored in MongoDB GridFS (no paid storage), validated by extension allowlist + magic bytes (executables/scripts/HTML/SVG and double extensions blocked), filenames sanitised, uploads rate-limited, and downloads require authentication plus room membership. Images preview inline; every attachment can be downloaded. The mobile UI uses a dark Instagram-style layout with a bottom navigation bar, full-width chat and a fixed composer; desktop keeps the sidebar.

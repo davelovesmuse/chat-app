@@ -17,11 +17,17 @@ export default function App() {
   if (!user || !token) return <Auth />;
 
   return (
-    <div className="app">
+    <div className={`app ${sidebarOpen ? 'inbox-open' : 'chat-open'}`}>
       <button className="menu-btn" onClick={() => setSidebarOpen(true)} aria-label="Open sidebar">☰</button>
       <div className={`sidebar-overlay ${sidebarOpen ? 'open' : ''}`} onClick={() => setSidebarOpen(false)} aria-hidden="true" />
       <Sidebar isOpen={sidebarOpen} onCloseSidebar={() => setSidebarOpen(false)} />
       <ChatArea />
+      <nav className="bottom-nav" aria-label="Primary">
+        <button type="button" className={sidebarOpen?'active':''} onClick={() => setSidebarOpen(true)} aria-label="Rooms inbox"><span aria-hidden="true">🏠</span><small>Rooms</small></button>
+        <button type="button" className={!sidebarOpen?'active':''} onClick={() => setSidebarOpen(false)} aria-label="Current chat"><span aria-hidden="true">💬</span><small>Chat</small></button>
+        <button type="button" onClick={() => setSidebarOpen(true)} aria-label="New room or profile"><span aria-hidden="true">➕</span><small>New</small></button>
+      </nav>
+    
     </div>
   );
 }

@@ -10,6 +10,7 @@ import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
 import nodemailer from 'nodemailer';
 import crypto from 'crypto';
+import { registerUploadRoutes } from './uploads.js';
 
 dotenv.config();
 const isProd = process.env.NODE_ENV === 'production';
@@ -23,7 +24,7 @@ const allowedOrigins = new Set((process.env.CLIENT_URL || 'http://localhost:5173
 if (!isProd) { allowedOrigins.add('http://localhost:5173'); allowedOrigins.add('http://localhost:3000'); }
 const corsOptions = { origin(origin, cb) { if (!origin || allowedOrigins.has(origin)) return cb(null, true); return cb(new Error('Origin not allowed by CORS')); }, methods: ['GET', 'POST'], credentials: false };
 const io = new Server(httpServer, { cors: corsOptions, maxHttpBufferSize: 16 * 1024 });
-app.use(helmet());
+app.use(helmet({contentSecurityPolicy:{directives:{defaultSrc:["'self'"],scriptSrc:["'self'"],styleSrc:["'self'","'unsafe-inline'",'https://fonts.googleapis.com'],fontSrc:["'self'",'https://fonts.gstatic.com','data:'],imgSrc:["'self'",'data:','blob:'],mediaSrc:["'self'",'blob:'],connectSrc:["'self'",...FRONTEND_ORIGINS],objectSrc:["'none'"],baseUri:["'self'"],formAction:["'self'"],frameAncestors:["'none'"]}},crossOriginResourcePolicy:{policy:'cross-origin'},referrerPolicy:{policy:'no-referrer'}}));
 app.use(cors(corsOptions));
 app.use(express.json({ limit: '16kb' }));
 function sanitize(value) { if (Array.isArray(value)) return value.map(sanitize); if (value && typeof value === 'object') { const out = {}; for (const [k, v] of Object.entries(value)) { if (k.startsWith('$') || k.includes('.') || k === '__proto__') continue; out[k] = sanitize(v); } return out; } return value; }
@@ -71,7 +72,7 @@ const pendingSchema = new mongoose.Schema({ username: { type: String, required: 
 const PendingRegistration = mongoose.model('PendingRegistration', pendingSchema);
 const roomSchema = new mongoose.Schema({ name: { type: String, required: true, trim: true, maxlength: 60 }, description: { type: String, default: '', maxlength: 200 }, createdBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, passwordHash: { type: String, default: null, select: false }, members: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], createdAt: { type: Date, default: Date.now } });
 const Room = mongoose.model('Room', roomSchema);
-const messageSchema = new mongoose.Schema({ room: { type: String, required: true, index: true }, sender: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, senderName: String, content: { type: String, required: true, maxlength: 2000 }, createdAt: { type: Date, default: Date.now } });
+const messageSchema = new mongoose.Schema({ room: { type: String, required: true, index: true }, sender: { type: mongoose.Schema.Types.ObjectId, ref: 'User' }, senderName: String, content: { type: String, default: '', maxlength: 2000 }, attachment: { fileId: { type: mongoose.Schema.Types.ObjectId }, filename: String, mimeType: String, size: Number, kind: { type: String, enum: ['image','file'] } }, createdAt: { type: Date, default: Date.now } });
 const Message = mongoose.model('Message', messageSchema);
 const signToken = (user) => jwt.sign({ id: user._id, username: user.username }, JWT_SECRET, { expiresIn: '7d' });
 const publicUser = (u) => ({ id: u._id, username: u.username, email: u.email || null });
@@ -213,4 +214,5 @@ io.on('connection', (socket) => {
   socket.on('stop-typing', (data) => { const roomId = data?.roomId || socket.currentRoom; if (typeof roomId === 'string' && socket.rooms.has(roomId)) socket.to(roomId).emit('user-typing', { userId: socket.userId, username: socket.username, isTyping: false, roomId }); });
 });
 const PORT = process.env.PORT || 5000;
+registerUploadRoutes(app, { auth, Room, Message, isMember, cleanText, emitToRoom: (roomId, msg) => io.to(String(roomId)).emit('new-message', msg) });
 httpServer.listen(PORT, () => console.log(`Server running on port ${PORT}`));

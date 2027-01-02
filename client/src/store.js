@@ -23,7 +23,7 @@ export const useChatStore = create((set, get) => ({
   addRoom: (room) => set({ rooms: [room, ...get().rooms] }),
   setCurrentRoom: (room) => set({ currentRoom: room, messages: [], typingUsers: new Set() }),
   setMessages: (messages) => set({ messages }),
-  addMessage: (message) => set({ messages: [...get().messages, message] }),
+  addMessage: (message) => set({ messages: message?._id && get().messages.some(m=>m._id===message._id) ? get().messages : [...get().messages.slice(-199), message] }),
   setTyping: (userId, username, isTyping) => {
     const typingUsers = new Set(get().typingUsers);
     if (isTyping) typingUsers.add(`${userId}:${username}`);
