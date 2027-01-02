@@ -297,3 +297,8 @@ input,textarea{color-scheme:dark}
 @media(max-width:820px){.app-footer-auth{bottom:0!important;z-index:60}.messages,.messages-list{padding-bottom:128px!important}}
 
 .app-footer{background:#000;color:#a8a8a8;border-top-color:#262626}
+
+/* E2EE */
+.e2ee-badge{display:inline-block;margin-left:.4rem;padding:.1rem .45rem;border:1px solid var(--success);border-radius:999px;color:var(--success);font-size:.68rem;font-weight:600;vertical-align:middle;white-space:nowrap}
+.e2ee-lock{font-size:.72rem;margin-right:.3rem}
+.e2ee-legacy{font-size:.65rem;color:var(--warning);margin-right:.3rem;text-transform:uppercase;letter-spacing:.02em}
