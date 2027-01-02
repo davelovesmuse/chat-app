@@ -52,3 +52,6 @@ export async function uploadEncryptedFile(token, roomId, cipherBlob, encrypted) 
   if (!res.ok) throw new Error(data.error || 'Upload failed');
   return data;
 }
+
+export const googleLogin = (credential) => post('/auth/google', { credential });
+export const fetchAuthConfig = () => request('/auth/config');
