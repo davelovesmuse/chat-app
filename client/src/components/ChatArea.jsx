@@ -59,7 +59,7 @@ export default function ChatArea() {
     if (!token || !user) return;
     const newSocket = io(SOCKET_URL, { auth: { token }, transports: ['websocket','polling'], upgrade: true });
     newSocket.on('connect', () => { setConnected(true); if (currentRoom) newSocket.emit('join-room', currentRoom._id); });
-    newSocket.on('disconnect', () => setConnected(false)); newSocket.on('user-left', (payload) => { try { const state = useChatStore.getState(); if (state?.setTyping) state.setTyping((state.typingUsers || []).filter((u) => String(u?.id || u?._id || u) !== String(payload?.userId || payload?.user?.id || payload?.user?._id || ''))); } catch { setTyping([]); } });
+    newSocket.on('room-deleted', (payload) => { if (payload && payload.roomId) useChatStore.getState().removeRoom(payload.roomId); }); newSocket.on('disconnect', () => setConnected(false)); newSocket.on('user-left', (payload) => { try { const state = useChatStore.getState(); if (state?.setTyping) state.setTyping((state.typingUsers || []).filter((u) => String(u?.id || u?._id || u) !== String(payload?.userId || payload?.user?.id || payload?.user?._id || ''))); } catch { setTyping([]); } });
     newSocket.on('connect_error', (err) => { console.error('Socket connection error:', err.message); setConnected(false); });
     newSocket.on('room-messages', async (msgs) => { const roomId = currentRoom?._id; if (roomId) { try { setE2eeStatus((await syncRoomKey(token, user, roomId, true)).status); } catch { setE2eeStatus('waiting'); } setMessages(await Promise.all((msgs || []).map((m) => decryptMessage(token, user, roomId, m)))); } });
     newSocket.on('new-message', async (msg) => addMessage(await decryptMessage(token, user, msg.room, msg)));
