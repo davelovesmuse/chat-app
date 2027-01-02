@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { fetchAttachmentBlob } from '../api.js';
 import { useAuthStore } from '../store.js';
-import { formatDistanceToNow } from 'date-fns';
+import { formatDistanceToNow } from 'date-fns'; import { decryptAttachment } from '../e2ee';
 
 function fmtSize(n) { if (!n) return ''; const u = ['B','KB','MB']; let i = 0; while (n >= 1024 && i < 2) { n /= 1024; i++; } return `${n.toFixed(i ? 1 : 0)} ${u[i]}`; }
-function Attachment({ attachment }) {
-  const token = useAuthStore((s) => s.token); const [url, setUrl] = useState(''); const [err, setErr] = useState('');
+function Attachment({ message }) { const attachment = message.attachment;
+  const token = useAuthStore((s) => s.token); const user = useAuthStore((s) => s.user); const [url, setUrl] = useState(''); const [err, setErr] = useState('');
   const isImage = attachment.kind === 'image';
-  useEffect(() => { if (!isImage || !token) return; let live = true; let obj = ''; fetchAttachmentBlob(token, attachment.fileId).then((b) => { if (!live) return; obj = URL.createObjectURL(b); setUrl(obj); }).catch((e) => live && setErr(e.message)); return () => { live = false; if (obj) URL.revokeObjectURL(obj); }; }, [isImage, token, attachment.fileId]);
-  const download = async () => { try { const b = await fetchAttachmentBlob(token, attachment.fileId, true); const u = URL.createObjectURL(b); const a = document.createElement('a'); a.href = u; a.download = attachment.filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000); } catch (e) { setErr(e.message); } };
+  useEffect(() => { if (!isImage || !token) return; let live = true; let obj = ''; fetchAttachmentBlob(token, attachment.fileId).then(async (b) => { if (attachment.encrypted) b = await decryptAttachment(token, user, message, b); if (!live) return; obj = URL.createObjectURL(b); setUrl(obj); }).catch((e) => live && setErr(e.message)); return () => { live = false; if (obj) URL.revokeObjectURL(obj); }; }, [isImage, token, attachment.fileId]);
+  const download = async () => { try { let b = await fetchAttachmentBlob(token, attachment.fileId, true); if (attachment.encrypted) b = await decryptAttachment(token, user, message, b); const u = URL.createObjectURL(b); const a = document.createElement('a'); a.href = u; a.download = attachment.filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(u), 1000); } catch (e) { setErr(e.message); } };
   return (<div className="attachment">
     {isImage && (url ? <button type="button" className="attachment-image-btn" onClick={() => window.open(url, '_blank', 'noopener,noreferrer')} aria-label={`Open ${attachment.filename}`}><img className="attachment-image" src={url} alt={attachment.filename} /></button> : <span>Loading image…</span>)}
     <button type="button" className="attachment-file" onClick={download} aria-label={`Download ${attachment.filename}`}>
@@ -37,8 +37,8 @@ export default function Message({ message, currentUserId }) {
     <div className={`message ${isOwn ? 'own' : ''} ${sticker ? 'sticker-message-row' : ''}`}>
       {!isOwn && <div className="message-avatar" style={{ background: userColor }}>{username.slice(0, 1).toUpperCase()}</div>}
       <div className={`message-content ${sticker ? 'sticker-message' : ''}`}>
-        <div className="message-header">{!isOwn && <span className="message-username">{username}</span>}<time className="message-time" dateTime={message.createdAt}>{time}</time></div>
-        <div className={`message-text ${sticker ? 'sticker-text' : ''}`}>{message.attachment?.fileId && <Attachment attachment={message.attachment} />}{message.content && <div>{message.content}</div>}</div>
+        <div className="message-header">{!isOwn && <span className="message-username">{username}</span>}{message.e2ee ? <span className="e2ee-lock" title="End-to-end encrypted">🔒</span> : <span className="e2ee-legacy" title="Sent before E2EE was enabled">not encrypted</span>}<time className="message-time" dateTime={message.createdAt}>{time}</time></div>
+        <div className={`message-text ${sticker ? 'sticker-text' : ''}`}>{message.attachment?.fileId && <Attachment message={message} />}{message.content && <div>{message.content}</div>}</div>
       </div>
       {isOwn && <div className="message-avatar" style={{ background: userColor }}>{username.slice(0, 1).toUpperCase()}</div>}
     </div>
